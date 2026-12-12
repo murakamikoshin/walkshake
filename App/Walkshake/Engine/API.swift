@@ -8,8 +8,8 @@ enum API {
     }()
 
     /// ログインの代わり：アプリが最初に作る uid と key
-    static var uid: String { AppModel.shared.uid }
-    static var key: String { AppModel.shared.key }
+    static var uid: String { UserDefaults.standard.string(forKey: "uid") ?? "" }
+    static var key: String { UserDefaults.standard.string(forKey: "key") ?? "" }
 
     struct Failure: Error { let code: Int; let message: String }
 

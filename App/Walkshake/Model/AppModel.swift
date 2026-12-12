@@ -121,6 +121,7 @@ final class AppModel: ObservableObject {
             _ = SecRandomCopyBytes(kSecRandomDefault, b.count, &b)
             key = b.map { String(format: "%02x", $0) }.joined()
         }
+        d.set(uid, forKey: "uid"); d.set(key, forKey: "key")
         if let data = try? Data(contentsOf: Self.cacheURL("home")), let h = try? JSONDecoder().decode(HomeData.self, from: data) { home = h }
         if let data = try? Data(contentsOf: Self.cacheURL("me")), let m = try? JSONDecoder().decode(MeData.self, from: data) { me = m }
 
