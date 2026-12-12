@@ -1,7 +1,10 @@
 import SwiftUI
 import CoreLocation
+import CoreBluetooth
+import UserNotifications
 
-/// はじめて開いたとき：一言 → 名前 → ID → 県と生まれた年 → 許可を1つずつ（位置・家の場所・Bluetooth・通知。「今はしない」も選べる）
+/// はじめて開いたとき：一言 → 名前 → ID → 県と生まれた年 → 許可を1つずつ。
+/// 許可は、何に使うかと「このあと出る画面でここを押して」を見せてから、iPhoneの許可画面を出す（「今はしない」も選べる）
 struct OnboardingView: View {
     @EnvironmentObject var app: AppModel
     @State private var step = 0
@@ -12,6 +15,9 @@ struct OnboardingView: View {
     @State private var error: String?
     @State private var busy = false
     @State private var homeSet = false
+    @State private var askedAlways = false
+    @State private var sawInactive = false
+    @Environment(\.scenePhase) private var phase
     @FocusState private var focused: Bool
 
     private let thisYear = Calendar.current.component(.year, from: Date())
@@ -66,43 +72,74 @@ struct OnboardingView: View {
                     }
                 }
             case 4:
-                perm("location.fill", "位置情報", "「常に」にすると、閉じてる間もすれ違える。送るのはだいたいのマス目だけ") {
-                    app.loc.requestPermission(); step = 5
-                }
+                PermissionStep(icon: "location", title: "位置情報",
+                               points: ["同じ時間に近くにいた人とすれ違う", "送るのはだいたいのマス目だけ。位置は誰にも見せない", "家の近くでは記録しない"],
+                               alert: PermissionText.locationWhenInUse,
+                               note: "「1度だけ許可」だと、次に開いたときまた聞かれて、すれ違いも止まる") {
+                    if app.locationStatus == .notDetermined { app.loc.requestWhenInUse() } else { step = 5 }
+                } skip: { step = 7 }
             case 5:
-                if app.locationStatus == .authorizedAlways || app.locationStatus == .authorizedWhenInUse {
-                    title("家の場所")
-                    Text("家の近くではすれ違わない。場所は少しずらして、このiPhoneの中だけに保存する").font(.system(size: 15)).foregroundColor(Theme.mute).padding(.top, 12)
-                    if homeSet { Label("決めた", systemImage: "checkmark.circle.fill").font(.system(size: 17, weight: .bold)).padding(.top, 24) }
-                    if let e = error { Text(e).font(.system(size: 13, weight: .bold)).foregroundColor(Theme.heart).padding(.top, 10) }
-                    Spacer()
-                    if homeSet {
-                        PrimaryButton(title: "次へ") { error = nil; step = 6 }
-                    } else {
-                        PrimaryButton(title: "今いる所を家にする") {
-                            if app.addZoneHere("自宅") { homeSet = true; error = nil } else { error = "今の場所を取れなかった。少し待ってもう一度" }
-                        }
-                        Button("今は家にいない（設定であとから決める）") { step = 6 }.font(.system(size: 14, weight: .bold)).foregroundColor(Theme.mute)
-                            .frame(maxWidth: .infinity).padding(.top, 14)
-                    }
-                } else if app.locationStatus == .notDetermined {
-                    Spacer()
-                    ProgressView().tint(Theme.ink).frame(maxWidth: .infinity)
-                    Spacer()
-                    Button("次へ") { step = 6 }.font(.system(size: 15, weight: .bold)).foregroundColor(Theme.mute).frame(maxWidth: .infinity).frame(height: 48)
-                } else {
-                    Color.clear.onAppear { step = 6 }
-                }
+                PermissionStep(icon: "location.fill", title: "閉じてる間もすれ違う",
+                               points: ["アプリを閉じて歩いてるだけで、すれ違った人がたまる", "電池への影響は小さくしてある（設定で省電力にもできる）"],
+                               alert: PermissionText.locationAlways,
+                               note: "この画面がすぐ出ないときは、あとでiPhoneから聞かれる。そのときも「“常に許可”に変更」を押して") {
+                    app.loc.requestAlways()
+                    askedAlways = true; sawInactive = false
+                    // 許可画面が出なかったときだけ自動で次へ（出たときは閉じたあとに次へ）
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if step == 5 && !sawInactive { step = 6 } }
+                } skip: { step = 6 }
             case 6:
-                perm("antenna.radiowaves.left.and.right", "Bluetooth", "近くにいる人を見つける") { app.ble.start(); step = 7 }
+                title("家の場所")
+                Text("家の近くではすれ違わない。場所は少しずらして、このiPhoneの中だけに保存する").font(.system(size: 15)).foregroundColor(Theme.mute).padding(.top, 12)
+                if homeSet { Label("決めた", systemImage: "checkmark.circle.fill").font(.system(size: 17, weight: .bold)).padding(.top, 24) }
+                if let e = error { Text(e).font(.system(size: 13, weight: .bold)).foregroundColor(Theme.heart).padding(.top, 10) }
+                Spacer()
+                if homeSet {
+                    PrimaryButton(title: "次へ") { error = nil; step = 7 }
+                } else {
+                    PrimaryButton(title: "今いる所を家にする") {
+                        if app.addZoneHere("自宅") { homeSet = true; error = nil } else { error = "今の場所を取れなかった。少し待ってもう一度" }
+                    }
+                    Button("今は家にいない（設定であとから決める）") { step = 7 }.font(.system(size: 14, weight: .bold)).foregroundColor(Theme.mute)
+                        .frame(maxWidth: .infinity).padding(.top, 14)
+                }
+            case 7:
+                PermissionStep(icon: "antenna.radiowaves.left.and.right", title: "Bluetooth",
+                               points: ["すぐ近くにいる人を見つける", "相手に届くのは15分ごとに変わる合言葉だけ"],
+                               alert: PermissionText.bluetooth) {
+                    app.ble.start()
+                    Task {
+                        // 選び終わるまで待ってから次へ（許可画面の裏で次の説明が出ないように）
+                        for _ in 0..<120 where CBManager.authorization == .notDetermined { try? await Task.sleep(nanoseconds: 250_000_000) }
+                        step = 8
+                    }
+                } skip: { step = 8 }
             default:
-                perm("bell.fill", "通知", "夜に今日のまとめ、♡や友達の申請を知らせる") { app.requestNotifications(); app.finishOnboarding() }
+                PermissionStep(icon: "bell", title: "通知",
+                               points: ["夜に今日のまとめ（時間は設定で変えられる）", "♡がお互いになったとき、友達の申請"],
+                               alert: PermissionText.notifications, allowTitle: "次へ") {
+                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+                        DispatchQueue.main.async { app.finishOnboarding() }
+                    }
+                } skip: { app.finishOnboarding() }
             }
-            if let e = error, step != 5 { Text(e).font(.system(size: 13, weight: .bold)).foregroundColor(Theme.heart).padding(.top, 10) }
+            if let e = error, step < 4 { Text(e).font(.system(size: 13, weight: .bold)).foregroundColor(Theme.heart).padding(.top, 10) }
         }
         .padding(.horizontal, 24).padding(.bottom, 20)
         .onChange(of: step) { _, s in error = nil; focused = (s == 1 || s == 2) }
         .onAppear { app.loc.nudge() }
+        .onChange(of: phase) { _, p in
+            if p == .inactive { sawInactive = true }
+            if p == .active && step == 5 && askedAlways && sawInactive { app.loc.nudge(); step = 6 }
+        }
+        .onChange(of: app.locationStatus) { _, st in
+            // 許可画面で選んだら次へ
+            if step == 4 {
+                if st == .authorizedWhenInUse { step = 5 }
+                else if st == .authorizedAlways { app.loc.nudge(); step = 6 }
+                else if st == .denied || st == .restricted { step = 7 }
+            } else if step == 5 && st == .authorizedAlways { app.loc.nudge(); step = 6 }
+        }
         .animation(.easeOut(duration: 0.2), value: step)
     }
 

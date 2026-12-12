@@ -15,6 +15,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                PermissionBanner()
                 if app.me?.todayPost == nil {
                     notTaken
                 }

@@ -67,12 +67,9 @@ const ngBad = (s) => { const n = norm(s); return NG.some((r) => r.test(n)); };
 
 // ---------- 共通 ----------
 function vis(a, b, day, first, methods) {
-  // すれ違った人は1〜2時間後（ランダム）から見える。近くの人とは即
-  if (methods.includes("nearby")) return first;
-  let h = 7; for (const c of a < b ? a + b + day : b + a + day) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return first + 3600 + (h % 3600);
+  // 12/12：すれ違いは見つけた瞬間に見える（遅延なし）
+  return first;
 }
-
 async function auth(env, uid, key) {
   if (!okUid(uid) || typeof key !== "string" || key.length < 16) return null;
   return await env.DB.prepare(`SELECT * FROM profiles WHERE uid = ?1 AND key = ?2`).bind(uid, key).first();

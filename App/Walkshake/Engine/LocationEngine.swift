@@ -23,6 +23,10 @@ final class LocationEngine: NSObject, CLLocationManagerDelegate {
 
     var status: CLAuthorizationStatus { m.authorizationStatus }
 
+    /// 1回目：「アプリの使用中は許可」を出す
+    func requestWhenInUse() { m.requestWhenInUseAuthorization() }
+    /// 2回目：「“常に許可”に変更」を出す（使用中を許可したあとで、説明の画面から呼ぶ）
+    func requestAlways() { m.requestAlwaysAuthorization() }
     func requestPermission() {
         if m.authorizationStatus == .notDetermined { m.requestWhenInUseAuthorization() }
         else if m.authorizationStatus == .authorizedWhenInUse { m.requestAlwaysAuthorization() }
@@ -60,7 +64,6 @@ final class LocationEngine: NSObject, CLLocationManagerDelegate {
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         onAuthChange(manager.authorizationStatus)
-        if manager.authorizationStatus == .authorizedWhenInUse { manager.requestAlwaysAuthorization() }
         start(highAccuracy: highAccuracy)
     }
 

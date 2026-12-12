@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import CoreLocation
+import CoreBluetooth
 import BackgroundTasks
 import UserNotifications
 
@@ -199,7 +200,8 @@ final class AppModel: ObservableObject {
     }
 
     private func applyBLE() {
-        if bleOn && started && !inZone { ble.start() } else { ble.stop() }
+        // 「今はしない」を選んだ人に、説明なしで許可画面が出ないように
+        if bleOn && started && !inZone && CBManager.authorization != .notDetermined { ble.start() } else { ble.stop() }
     }
 
     private func checkZone(_ c: CLLocationCoordinate2D) {

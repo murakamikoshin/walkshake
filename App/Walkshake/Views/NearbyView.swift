@@ -9,6 +9,7 @@ struct NearbyView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var found: [FoundPerson] = []
     @State private var pulse = false
+    @AppStorage("askedLocalNetwork") private var asked = false
 
     var body: some View {
         ZStack {
@@ -41,8 +42,29 @@ struct NearbyView: View {
             }
         }
         .foregroundColor(Theme.ink)
+        .overlay {
+            // 初めてのときだけ：iPhoneの「ローカルネットワーク」の許可画面の前に説明を出す
+            if !asked {
+                PermissionStep(icon: "dot.radiowaves.left.and.right", title: "近くの人と",
+                               points: ["この画面を開いている近くの人を、Wi-FiとBluetoothで探す", "見つかった人とすぐすれ違う。友達にはならない"],
+                               alert: PermissionText.localNetwork) {
+                    asked = true; begin()
+                } skip: { dismiss() }
+                .padding(.horizontal, 24).padding(.bottom, 16)
+                .background(Theme.bg.ignoresSafeArea())
+            }
+        }
         .onAppear {
             pulse = true
+            if asked { begin() }
+        }
+        .onDisappear {
+            app.nearby.stop()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+
+    private func begin() {
             UIApplication.shared.isIdleTimerDisabled = true
             app.nearby.onFound = { uid, name, secs in
                 guard !found.contains(where: { $0.id == uid }) else { return }
@@ -51,10 +73,5 @@ struct NearbyView: View {
                 app.metNearby(uid: uid, name: name, seconds: secs)
             }
             app.nearby.start(uid: app.uid, name: app.name)
-        }
-        .onDisappear {
-            app.nearby.stop()
-            UIApplication.shared.isIdleTimerDisabled = false
-        }
     }
 }

@@ -97,6 +97,8 @@ struct CameraView: View {
     @State private var confirmPost = false
     @State private var flash = false
 
+    @State private var needsAsk = AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined
+
     private var todayDone: Bool { app.me?.todayPost != nil }
 
     var body: some View {
@@ -164,8 +166,11 @@ struct CameraView: View {
             }
         }
         .foregroundColor(.white)
+        .overlay {
+            if needsAsk { CameraPermissionView { needsAsk = false; cam.start() } }
+        }
         .onAppear {
-            cam.start()
+            if !needsAsk { cam.start() }
             if todayDone { mode = "story" }
         }
         .onDisappear { cam.stop() }
