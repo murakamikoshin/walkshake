@@ -5,7 +5,8 @@ import SwiftUI
 /// 下：今日の1枚を投稿のように縦に並べる（友達は毎日、すれ違った人は今日すれ違えたときだけ）。5投稿ごとに広告
 struct HomeView: View {
     @EnvironmentObject var app: AppModel
-    @Binding var openCamera: Bool
+    /// 開くカメラ："today"（投稿）か "story"
+    @Binding var openCamera: String?
     @State private var showNearby = false
     @State private var story: StoryStart?
     @State private var showInvite = false
@@ -58,7 +59,7 @@ struct HomeView: View {
                 Text("今日の投稿、まだしてない").font(.system(size: 15, weight: .bold))
             }
             Spacer()
-            Button { openCamera = true } label: {
+            Button { openCamera = "today" } label: {
                 Text("撮る").font(.system(size: 14, weight: .heavy)).padding(.horizontal, 18).frame(height: 36)
                     .background(Theme.ink).foregroundColor(.black).clipShape(Capsule())
             }
@@ -69,6 +70,21 @@ struct HomeView: View {
     private var tray: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 12) {
+                // 自分（インスタの「ストーリーズ」と同じ位置）：押すとストーリーを撮る
+                Button { openCamera = "story" } label: {
+                    VStack(spacing: 6) {
+                        Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 64)
+                            .padding(4)
+                            .overlay(alignment: .bottomTrailing) {
+                                Image(systemName: "plus").font(.system(size: 12, weight: .black)).foregroundColor(.black)
+                                    .frame(width: 22, height: 22).background(Circle().fill(Theme.ink))
+                                    .overlay(Circle().stroke(Theme.bg, lineWidth: 3))
+                            }
+                        Text("ストーリー").font(.system(size: 12, weight: .bold))
+                    }
+                    .foregroundColor(Theme.ink)
+                }
+                .accessibilityLabel("ストーリーを撮る")
                 Button { showNearby = true } label: {
                     VStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.s1).frame(width: 64, height: 64)
@@ -109,7 +125,7 @@ struct HomeView: View {
             Image(systemName: "figure.walk").font(.system(size: 34)).foregroundColor(Theme.mute)
             Text("まだ誰ともすれ違ってない").font(.system(size: 17, weight: .bold))
             HStack(spacing: 10) {
-                Button { openCamera = true } label: {
+                Button { openCamera = "today" } label: {
                     Text("今日の投稿を撮る").font(.system(size: 14, weight: .heavy)).padding(.horizontal, 16).frame(height: 44)
                         .background(Theme.ink).foregroundColor(.black).clipShape(Capsule())
                 }

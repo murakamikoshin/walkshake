@@ -5,7 +5,7 @@ import UIKit
 /// 「プロフィールを編集」「友達 N人」、下は記録（今日の1枚・今日の人数・♡・ストーリー・30日のカレンダー）
 struct MeView: View {
     @EnvironmentObject var app: AppModel
-    @Binding var openCamera: Bool
+    @Binding var openCamera: String?
     @State private var editing = false
     @State private var friends = false
     @State private var zukan = false
@@ -101,7 +101,7 @@ struct MeView: View {
                     if let t = m?.todayPost {
                         Button { activity = t.id } label: { PostImage(id: t.id, corner: 16) }
                     } else {
-                        Button { openCamera = true } label: {
+                        Button { openCamera = "today" } label: {
                             RoundedRectangle(cornerRadius: 16).fill(Theme.s1)
                                 .overlay(VStack(spacing: 6) { Image(systemName: "camera").font(.system(size: 22)); Text("今日の投稿").font(.system(size: 13, weight: .bold)) })
                         }

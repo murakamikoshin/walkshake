@@ -82,7 +82,8 @@ struct CameraView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var cam = Camera()
 
-    @State private var mode = "today"
+    @State private var mode: String
+    init(start: String = "today") { _mode = State(initialValue: start) }
     @State private var raw: UIImage?
     @State private var filter: PhotoFilter = .none
     @State private var shown: UIImage?

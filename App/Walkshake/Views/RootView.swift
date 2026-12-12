@@ -4,7 +4,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var app: AppModel
     @State private var tab = 0
-    @State private var camera = false
+    @State private var camera: String?
     @State private var bell = false
     @State private var settings = false
     @State private var invite = false
@@ -21,7 +21,7 @@ struct RootView: View {
                         if tab == 0 { HomeView(openCamera: $camera) } else { MeView(openCamera: $camera) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    TabBar(tab: $tab) { camera = true }
+                    TabBar(tab: $tab)
                 }
                 if app.showReveal && !(app.home?.people.isEmpty ?? true) {
                     RevealView().transition(.opacity).zIndex(10)
@@ -30,7 +30,7 @@ struct RootView: View {
         }
         .foregroundColor(Theme.ink)
         .animation(.easeOut(duration: 0.25), value: app.showReveal)
-        .fullScreenCover(isPresented: $camera) { CameraView() }
+        .fullScreenCover(item: Binding(get: { camera.map { CamMode(id: $0) } }, set: { camera = $0?.id })) { m in CameraView(start: m.id) }
         .sheet(isPresented: $bell) { NoticesView() }
         .sheet(isPresented: $settings) { SettingsView() }
         .sheet(isPresented: $invite) { FriendsView() }
@@ -44,6 +44,10 @@ struct RootView: View {
             if app.paused {
                 Text("すれ違い停止中").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.mute).padding(.trailing, 6)
             }
+            Button { camera = app.me?.todayPost == nil ? "today" : "story" } label: {
+                Image(systemName: "plus.app").font(.system(size: 21, weight: .semibold)).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("撮る")
             Button { bell = true } label: {
                 Image(systemName: "bell").font(.system(size: 20, weight: .semibold)).frame(width: 44, height: 44)
                     .overlay(alignment: .topTrailing) {
@@ -61,36 +65,26 @@ struct RootView: View {
     }
 }
 
-/// 下のタブ：ホーム／撮る（真ん中の丸）／自分。下は透けない
+struct CamMode: Identifiable { let id: String }
+
+/// 下のタブ：ホーム／自分の2つだけ（撮るのは上の＋・ストーリーの自分のアイコン・「まだ撮ってない」の帯から。インスタと同じく常に大きいボタンは置かない）
 struct TabBar: View {
     @Binding var tab: Int
-    let onCamera: () -> Void
     var body: some View {
-        HStack {
-            item(0, "house.fill", "ホーム")
-            Spacer()
-            Button(action: onCamera) {
-                ZStack {
-                    Circle().fill(Theme.ink).frame(width: 66, height: 66)
-                    Circle().stroke(Color.black, lineWidth: 3).frame(width: 30, height: 30)
-                }
-            }
-            .accessibilityLabel("撮る")
-            Spacer()
-            item(1, "person.fill", "自分")
+        HStack(spacing: 0) {
+            item(0, "house", "house.fill", "ホーム")
+            item(1, "person", "person.fill", "自分")
         }
-        .padding(.horizontal, 44).padding(.top, 8).padding(.bottom, 4)
-        .background(Theme.bg)
+        .padding(.top, 6)
+        .background(Theme.bg.overlay(alignment: .top) { Rectangle().fill(Theme.s2).frame(height: 0.5) })
     }
 
-    private func item(_ i: Int, _ icon: String, _ label: String) -> some View {
+    private func item(_ i: Int, _ icon: String, _ on: String, _ label: String) -> some View {
         Button { tab = i } label: {
-            VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 20))
-                Text(label).font(.system(size: 12, weight: .bold))
-            }
-            .foregroundColor(tab == i ? Theme.ink : Theme.mute)
-            .frame(width: 64, height: 50)
+            Image(systemName: tab == i ? on : icon).font(.system(size: 22, weight: tab == i ? .semibold : .regular))
+                .foregroundColor(tab == i ? Theme.ink : Theme.mute)
+                .frame(maxWidth: .infinity).frame(height: 46)
         }
+        .accessibilityLabel(label)
     }
 }
