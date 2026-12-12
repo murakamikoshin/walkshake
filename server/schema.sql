@@ -29,3 +29,7 @@ CREATE TABLE IF NOT EXISTS emails (email TEXT PRIMARY KEY, uid TEXT NOT NULL UNI
 CREATE TABLE IF NOT EXISTS email_codes (email TEXT PRIMARY KEY, hash TEXT NOT NULL, exp INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 1, day TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS identities (provider TEXT NOT NULL, sub TEXT NOT NULL, uid TEXT NOT NULL, email TEXT, t INTEGER NOT NULL, PRIMARY KEY (provider, sub));
 CREATE INDEX IF NOT EXISTS identities_uid ON identities (uid);
+-- IDの変更：30日に1回まで。古いIDは14日間ほかの人が取れない（なりすまし対策）
+CREATE TABLE IF NOT EXISTS handle_changes (uid TEXT NOT NULL, old TEXT NOT NULL, t INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS handle_changes_old ON handle_changes (old, t);
+CREATE INDEX IF NOT EXISTS handle_changes_uid ON handle_changes (uid, t);

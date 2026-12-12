@@ -298,6 +298,7 @@ async function me(env, prof) {
     calendar: cal.results, stories: stories.results.map((s) => ({ id: s.id, created: s.created, poll: s.poll_a ? { a: s.poll_a, b: s.poll_b } : null })),
     todayPost: todayPost.results[0] || null, friends, requests, sent, now,
     email: (await env.DB.prepare(`SELECT email FROM emails WHERE uid = ?1`).bind(uid).first())?.email || null,
+    handleChangeAt: ((await env.DB.prepare(`SELECT max(t) AS t FROM handle_changes WHERE uid = ?1`).bind(uid).first())?.t || 0) + 30 * DAY,
     logins: (await env.DB.prepare(`SELECT provider FROM identities WHERE uid = ?1`).bind(uid).all()).results.map((r) => r.provider),
   };
 }
@@ -495,7 +496,8 @@ export default {
           if (by < 1900 || new Date().getUTCFullYear() - by < 16) return bad("age");
           const ex = await env.DB.prepare(`SELECT uid, key FROM profiles WHERE uid = ?1`).bind(uid).first();
           if (ex && ex.key !== key) return bad("auth", 401);
-          const taken = await env.DB.prepare(`SELECT uid FROM profiles WHERE handle = ?1 AND uid != ?2`).bind(handle, uid).first();
+          const taken = await env.DB.prepare(`SELECT uid FROM profiles WHERE handle = ?1 AND uid != ?2`).bind(handle, uid).first()
+            || await env.DB.prepare(`SELECT 1 FROM handle_changes WHERE old = ?1 AND uid != ?2 AND t > ?3`).bind(handle, uid, now - 14 * DAY).first();
           if (taken) return bad("handle_taken", 409);
           await env.DB.batch([
             env.DB.prepare(`INSERT INTO profiles (uid, key, handle, name, pref, birthyear, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -517,9 +519,16 @@ export default {
           if (body.handle !== undefined) {
             const h = String(body.handle).toLowerCase();
             if (!/^[a-z0-9_.]{3,20}$/.test(h)) return bad("handle");
-            const taken = await env.DB.prepare(`SELECT uid FROM profiles WHERE handle = ?1 AND uid != ?2`).bind(h, uid).first();
-            if (taken) return bad("handle_taken", 409);
-            sets.push("handle"); args.push(h);
+            if (h !== prof.handle) {
+              const taken = await env.DB.prepare(`SELECT uid FROM profiles WHERE handle = ?1 AND uid != ?2`).bind(h, uid).first();
+              if (taken) return bad("handle_taken", 409);
+              const reserved = await env.DB.prepare(`SELECT 1 FROM handle_changes WHERE old = ?1 AND uid != ?2 AND t > ?3`).bind(h, uid, now - 14 * DAY).first();
+              if (reserved) return bad("handle_taken", 409);
+              const last = await env.DB.prepare(`SELECT max(t) AS t FROM handle_changes WHERE uid = ?1`).bind(uid).first();
+              if (last?.t && now - last.t < 30 * DAY) return json({ error: "handle_wait", days: Math.ceil((30 * DAY - (now - last.t)) / DAY) }, 429);
+              sets.push("handle"); args.push(h);
+              if (prof.handle) await env.DB.prepare(`INSERT INTO handle_changes (uid, old, t) VALUES (?1, ?2, ?3)`).bind(uid, prof.handle, now).run();
+            }
           }
           if (body.pref !== undefined) { sets.push("pref"); args.push(String(body.pref).slice(0, 10)); }
           if (body.searchable !== undefined) { sets.push("searchable"); args.push(body.searchable ? 1 : 0); }
