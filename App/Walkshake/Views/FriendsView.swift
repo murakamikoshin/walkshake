@@ -14,6 +14,7 @@ struct ProfileEditView: View {
     @State private var pick: PhotosPickerItem?
     @State private var icon: UIImage?
     @State private var removeIcon = false
+    @State private var shooting = false
     @State private var error: String?
     @State private var saving = false
 
@@ -31,6 +32,7 @@ struct ProfileEditView: View {
                             }
                             HStack(spacing: 16) {
                                 PhotosPicker(selection: $pick, matching: .images) { Text("写真を選ぶ").font(.system(size: 14, weight: .bold)) }
+                                Button("撮る") { shooting = true }.font(.system(size: 14, weight: .bold))
                                 if (app.me?.profile.iconv ?? 0) > 0 || icon != nil {
                                     Button("外す") { icon = nil; removeIcon = true }.font(.system(size: 14, weight: .bold)).foregroundColor(Theme.mute)
                                 }
@@ -60,6 +62,13 @@ struct ProfileEditView: View {
         .onAppear {
             name = app.name; handle = app.myHandle; pref = app.me?.profile.pref ?? ""
             if !prefectures.contains(pref) { pref = "東京" }
+        }
+        .fullScreenCover(isPresented: $shooting) {
+            SelfieCamera { img in
+                shooting = false
+                if let img { icon = img.normalized().squared(400); removeIcon = false }
+            }
+            .ignoresSafeArea()
         }
         .onChange(of: pick) { _, item in
             Task {
@@ -283,5 +292,29 @@ struct QRScanner: UIViewControllerRepresentable {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             onCode(s)
         }
+    }
+}
+
+/// アイコン用に撮る（内側のカメラから。正方形に切り出す）
+struct SelfieCamera: UIViewControllerRepresentable {
+    let done: (UIImage?) -> Void
+    func makeCoordinator() -> C { C(done) }
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let p = UIImagePickerController()
+        p.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        if p.sourceType == .camera && UIImagePickerController.isCameraDeviceAvailable(.front) { p.cameraDevice = .front }
+        p.allowsEditing = true
+        p.delegate = context.coordinator
+        return p
+    }
+    func updateUIViewController(_ vc: UIImagePickerController, context: Context) {}
+
+    final class C: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let done: (UIImage?) -> Void
+        init(_ d: @escaping (UIImage?) -> Void) { done = d }
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            done((info[.editedImage] ?? info[.originalImage]) as? UIImage)
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
     }
 }

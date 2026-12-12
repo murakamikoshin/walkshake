@@ -24,7 +24,7 @@ struct LoginButtons: View {
                     return
                 }
                 let nm = [c.fullName?.familyName, c.fullName?.givenName].compactMap { $0 }.joined()
-                run { await app.signIn(provider: "apple", idToken: t) } name: nm.isEmpty ? nil : nm
+                run(name: nm.isEmpty ? nil : nm) { await app.signIn(provider: "apple", idToken: t) }
             }
             .signInWithAppleButtonStyle(.white)
             .frame(height: 52).clipShape(Capsule())
@@ -33,7 +33,7 @@ struct LoginButtons: View {
                 Button {
                     Task {
                         guard let g = await GoogleLogin.start() else { return }
-                        run { await app.signIn(provider: "google", idToken: g.0) } name: g.1
+                        run(name: g.1) { await app.signIn(provider: "google", idToken: g.0) }
                     }
                 } label: {
                     HStack(spacing: 8) {
@@ -63,7 +63,7 @@ struct LoginButtons: View {
         }
     }
 
-    private func run(_ f: @escaping () async -> AppModel.EmailResult, name: String?) {
+    private func run(name: String?, _ f: @escaping () async -> AppModel.EmailResult) {
         busy = true; error = nil
         Task {
             let r = await f()
