@@ -1,40 +1,67 @@
 import SwiftUI
 
+/// 画面の構成：下のタブは「ホーム・撮る・自分」の3つ。上はベル（お知らせ）、歯車（設定）は自分タブのときだけ
 struct RootView: View {
     @EnvironmentObject var app: AppModel
     @State private var tab = 0
-    @State private var toast: String?
+    @State private var camera = false
+    @State private var bell = false
+    @State private var settings = false
+    @State private var invite = false
 
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
-            if !app.onboarded {
+            if !app.onboarded || !app.registered {
                 OnboardingView()
             } else {
                 VStack(spacing: 0) {
+                    topBar
                     Group {
-                        if tab == 0 { HomeView() } else { MeView() }
+                        if tab == 0 { HomeView(openCamera: $camera) } else { MeView(openCamera: $camera) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    TabBar(tab: $tab) { show("撮るは次の版で入る") }
+                    TabBar(tab: $tab) { camera = true }
                 }
-            }
-            if let t = toast {
-                VStack { Spacer(); Text(t).font(.system(size: 14, weight: .bold)).padding(.horizontal, 18).padding(.vertical, 12)
-                    .background(Theme.s2).foregroundColor(Theme.ink).clipShape(Capsule()).padding(.bottom, 120) }
-                    .transition(.opacity)
+                if app.showReveal && !(app.home?.people.isEmpty ?? true) {
+                    RevealView().transition(.opacity).zIndex(10)
+                }
             }
         }
         .foregroundColor(Theme.ink)
+        .animation(.easeOut(duration: 0.25), value: app.showReveal)
+        .fullScreenCover(isPresented: $camera) { CameraView() }
+        .sheet(isPresented: $bell) { NoticesView() }
+        .sheet(isPresented: $settings) { SettingsView() }
+        .sheet(isPresented: $invite) { FriendsView() }
+        .onChange(of: app.pendingInvite) { _, v in if v != nil && app.registered { invite = true } }
     }
 
-    private func show(_ t: String) {
-        withAnimation { toast = t }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { withAnimation { toast = nil } }
+    private var topBar: some View {
+        HStack {
+            Logo()
+            Spacer()
+            if app.paused {
+                Text("すれ違い停止中").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.mute).padding(.trailing, 6)
+            }
+            Button { bell = true } label: {
+                Image(systemName: "bell").font(.system(size: 20, weight: .semibold)).frame(width: 44, height: 44)
+                    .overlay(alignment: .topTrailing) {
+                        if app.unread > 0 { Circle().fill(Theme.ink).frame(width: 9, height: 9).offset(x: -9, y: 9) }
+                    }
+            }
+            .accessibilityLabel(app.unread > 0 ? "お知らせ、\(app.unread)件の新着" : "お知らせ")
+            if tab == 1 {
+                Button { settings = true } label: { Image(systemName: "gearshape").font(.system(size: 20, weight: .semibold)).frame(width: 44, height: 44) }
+                    .accessibilityLabel("設定")
+            }
+        }
+        .foregroundColor(Theme.ink)
+        .padding(.leading, 20).padding(.trailing, 8).frame(height: 52)
     }
 }
 
-/// 下のタブ：ホーム／撮る（真ん中の丸）／自分
+/// 下のタブ：ホーム／撮る（真ん中の丸）／自分。下は透けない
 struct TabBar: View {
     @Binding var tab: Int
     let onCamera: () -> Void
@@ -60,7 +87,7 @@ struct TabBar: View {
         Button { tab = i } label: {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 20))
-                Text(label).font(.system(size: 11, weight: .bold))
+                Text(label).font(.system(size: 12, weight: .bold))
             }
             .foregroundColor(tab == i ? Theme.ink : Theme.mute)
             .frame(width: 64, height: 50)

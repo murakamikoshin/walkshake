@@ -4,77 +4,179 @@ import CoreLocation
 import BackgroundTasks
 import UserNotifications
 
+/// 記録しない場所（家・実家・職場・学校・最寄り駅）。中心と半径は少しずらして保存する（円の空白から家を逆算されないように）
+struct Zone: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var label: String
+    var lat: Double
+    var lon: Double
+    var radius: Double
+
+    static func fuzzed(label: String, at c: CLLocationCoordinate2D, radius: Double = 300) -> Zone {
+        let r = radius * Double.random(in: 1.15...1.5)
+        let shift = radius * Double.random(in: 0.1...0.35), ang = Double.random(in: 0..<(2 * .pi))
+        let dLat = shift * cos(ang) / 111_000, dLon = shift * sin(ang) / (111_000 * cos(c.latitude * .pi / 180))
+        return Zone(label: label, lat: c.latitude + dLat, lon: c.longitude + dLon, radius: r)
+    }
+
+    func contains(_ c: CLLocationCoordinate2D) -> Bool {
+        CLLocation(latitude: lat, longitude: lon).distance(from: CLLocation(latitude: c.latitude, longitude: c.longitude)) <= radius
+    }
+}
+
+/// 0.1 のログ用（すれ違いが起きたかの確認）
 struct Encounter: Identifiable, Codable, Equatable {
     var id: String { other }
     let other: String
     var name: String
-    var methods: [String]     // "ble"（Bluetooth）/ "area"（同じマス目）/ "nearby"（近くの人と）
+    var methods: [String]
     var first: Date
     var last: Date
-    var times: Int            // 何日目のすれ違いか
+    var times: Int
 }
 
-/// アプリ全体の状態。すれ違いの仕組み（Bluetooth・位置・近くの人と）をまとめて動かす
+/// アプリ全体の状態。すれ違いの仕組み（Bluetooth・位置・近くの人と）と、サーバーのデータをまとめる
+@MainActor
 final class AppModel: ObservableObject {
     static let shared = AppModel()
-    static let syncTaskID = "com.koshin.walkshake.sync"
+    nonisolated static let syncTaskID = "com.koshin.walkshake.sync"
 
     private let ud = UserDefaults.standard
+
+    // アカウント
     @Published var uid: String { didSet { ud.set(uid, forKey: "uid") } }
+    @Published var key: String { didSet { ud.set(key, forKey: "key") } }
     @Published var name: String { didSet { ud.set(name, forKey: "name") } }
     @Published var onboarded: Bool { didSet { ud.set(onboarded, forKey: "onboarded") } }
-    @Published var highAccuracy: Bool { didSet { ud.set(highAccuracy, forKey: "highAccuracy"); loc.start(highAccuracy: highAccuracy) } }
-    @Published var bleOn: Bool { didSet { ud.set(bleOn, forKey: "bleOn"); bleOn ? ble.start() : ble.stop() } }
-    @Published var notifyDebug: Bool { didSet { ud.set(notifyDebug, forKey: "notifyDebug") } }
-    @Published var paused: Bool { didSet { ud.set(paused, forKey: "paused"); paused ? stopEngines() : startEnginesIfReady() } }
+    @Published var registered: Bool { didSet { ud.set(registered, forKey: "registered") } }
 
+    // 設定
+    @Published var paused: Bool { didSet { ud.set(paused, forKey: "paused"); paused ? stopEngines() : startEnginesIfReady() } }
+    @Published var powerSave: Bool { didSet { ud.set(powerSave, forKey: "powerSave"); if started { loc.start(highAccuracy: !powerSave) } } }
+    @Published var bleOn: Bool { didSet { ud.set(bleOn, forKey: "bleOn"); applyBLE() } }
+    @Published var noMoving: Bool { didSet { ud.set(noMoving, forKey: "noMoving"); noMoving ? motion.start() : motion.stop() } }
+    @Published var notifyHour: Int { didSet { ud.set(notifyHour, forKey: "notifyHour"); Notifier.scheduleSummary(hour: notifyHour, count: home?.people.count) } }
+    @Published var yearAgo: Bool { didSet { ud.set(yearAgo, forKey: "yearAgo") } }
+    @Published var zones: [Zone] { didSet { ud.set(try? JSONEncoder().encode(zones), forKey: "zones") } }
+    // テスト用（自分タブの一番下のバージョンを5回押すと出る）
+    @Published var debug: Bool { didSet { ud.set(debug, forKey: "debug") } }
+    @Published var noDelay: Bool { didSet { ud.set(noDelay, forKey: "noDelay") } }
+    @Published var notifyDebug: Bool { didSet { ud.set(notifyDebug, forKey: "notifyDebug") } }
+
+    // 画面の状態
+    @Published var introDismissed: Bool { didSet { ud.set(introDismissed, forKey: "introDismissed") } }
+    @Published var seenStories: Set<String> { didSet { ud.set(Array(seenStories.suffix(800)), forKey: "seenStories") } }
+    @Published var revealedDay: String { didSet { ud.set(revealedDay, forKey: "revealedDay") } }
+    @Published var revealedCount: Int { didSet { ud.set(revealedCount, forKey: "revealedCount") } }
+    @Published var noticesSeenAt: Double { didSet { ud.set(noticesSeenAt, forKey: "noticesSeenAt") } }
+
+    // サーバーのデータ
+    @Published var home: HomeData?
+    @Published var me: MeData?
+    @Published var notices: [Notice] = []
     @Published var encounters: [Encounter] = []
     @Published var locationStatus: CLAuthorizationStatus = .notDetermined
     @Published var lastSync: Date?
+    @Published var offline = false
+    @Published var pendingInvite: String?     // walkshake://u/<id> で開かれたとき
+    @Published var showReveal = false
 
     let ble = BLEEngine()
     let loc = LocationEngine()
     let nearby = NearbyEngine()
+    let motion = MotionEngine()
 
     private var token = ""
     private var tokenAt = Date.distantPast
     private var started = false
-    private var known = Set<String>()
-    private let cacheURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("encounters.json")
+    private var inZone = false
+    private var knownNotices = Set<String>()
 
     private init() {
         let d = UserDefaults.standard
-        d.register(defaults: ["highAccuracy": true, "bleOn": true, "notifyDebug": true])
+        d.register(defaults: ["bleOn": true, "notifyDebug": false, "noMoving": true, "notifyHour": 21, "yearAgo": true])
         uid = d.string(forKey: "uid") ?? ""
+        key = d.string(forKey: "key") ?? ""
         name = d.string(forKey: "name") ?? ""
         onboarded = d.bool(forKey: "onboarded")
-        highAccuracy = d.bool(forKey: "highAccuracy")
-        bleOn = d.bool(forKey: "bleOn")
-        notifyDebug = d.bool(forKey: "notifyDebug")
+        registered = d.bool(forKey: "registered")
         paused = d.bool(forKey: "paused")
-        if uid.isEmpty { uid = UUID().uuidString.lowercased(); d.set(uid, forKey: "uid") }
-        if let d = try? Data(contentsOf: cacheURL), let e = try? JSONDecoder().decode([Encounter].self, from: d) {
-            encounters = e.filter { Day.today($0.last) == Day.today() }
-            known = Set(encounters.map(\.other))
+        powerSave = d.bool(forKey: "powerSave")
+        bleOn = d.bool(forKey: "bleOn")
+        noMoving = d.bool(forKey: "noMoving")
+        notifyHour = d.integer(forKey: "notifyHour")
+        yearAgo = d.bool(forKey: "yearAgo")
+        zones = (d.data(forKey: "zones")).flatMap { try? JSONDecoder().decode([Zone].self, from: $0) } ?? []
+        debug = d.bool(forKey: "debug")
+        noDelay = d.bool(forKey: "noDelay")
+        notifyDebug = d.bool(forKey: "notifyDebug")
+        introDismissed = d.bool(forKey: "introDismissed")
+        seenStories = Set(d.stringArray(forKey: "seenStories") ?? [])
+        revealedDay = d.string(forKey: "revealedDay") ?? ""
+        revealedCount = d.integer(forKey: "revealedCount")
+        noticesSeenAt = d.double(forKey: "noticesSeenAt")
+        if uid.isEmpty { uid = UUID().uuidString.lowercased() }
+        if key.isEmpty {
+            var b = [UInt8](repeating: 0, count: 24)
+            _ = SecRandomCopyBytes(kSecRandomDefault, b.count, &b)
+            key = b.map { String(format: "%02x", $0) }.joined()
         }
+        if let data = try? Data(contentsOf: Self.cacheURL("home")), let h = try? JSONDecoder().decode(HomeData.self, from: data) { home = h }
+        if let data = try? Data(contentsOf: Self.cacheURL("me")), let m = try? JSONDecoder().decode(MeData.self, from: data) { me = m }
+
         locationStatus = loc.status
-        loc.onAuthChange = { [weak self] s in DispatchQueue.main.async { self?.locationStatus = s } }
-        loc.onCell = { [weak self] cell, at in self?.sendCell(cell, at: at) }
-        ble.tokenProvider = { [weak self] in self?.currentToken() ?? "" }
-        ble.onSeen = { [weak self] tok, rssi in self?.sawToken(tok, rssi: rssi) }
+        loc.onAuthChange = { [weak self] s in Task { @MainActor in self?.locationStatus = s } }
+        loc.onFix = { [weak self] c in Task { @MainActor in self?.checkZone(c) } }
+        loc.onCell = { [weak self] cell, at, c in Task { @MainActor in self?.sendCell(cell, at: at, coord: c) } }
+        ble.tokenProvider = { [weak self] in
+            MainActor.assumeIsolated { self?.currentToken() ?? "" }
+        }
+        ble.onSeen = { [weak self] tok, rssi in Task { @MainActor in self?.sawToken(tok, rssi: rssi) } }
     }
 
-    // MARK: - はじめて開いたとき
+    private static func cacheURL(_ n: String) -> URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("\(n).json")
+    }
 
-    func finishOnboarding(name: String) {
-        self.name = name
+    var unread: Int { notices.filter { $0.t > noticesSeenAt }.count }
+    var myHandle: String { me?.profile.handle ?? ud.string(forKey: "handle") ?? "" }
+
+    // MARK: - 登録
+
+    func register(name: String, handle: String, pref: String, birthyear: Int) async -> String? {
+        do {
+            _ = try await API.send("v1/register", ["name": name, "handle": handle, "pref": pref, "birthyear": birthyear])
+            self.name = name
+            ud.set(handle, forKey: "handle")
+            registered = true
+            return nil
+        } catch let f as API.Failure {
+            switch f.message {
+            case "handle_taken": return "このIDはもう使われてる"
+            case "handle": return "IDは英小文字・数字・_ と . で3〜20文字"
+            case "age": return "16歳から使える"
+            case "offline": return "つながらない。電波のいい所でもう一度"
+            default: return "登録できなかった（\(f.message)）"
+            }
+        } catch { return "登録できなかった" }
+    }
+
+    func finishOnboarding() {
         onboarded = true
-        Task { await API.post("v1/register", ["uid": uid, "name": name]) }
         startEnginesIfReady()
+        Notifier.scheduleSummary(hour: notifyHour, count: nil)
+        Task { await refreshAll() }
     }
 
     func requestNotifications() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    func addZoneHere(_ label: String) -> Bool {
+        guard let c = loc.lastCoordinate else { loc.nudge(); return false }
+        zones.append(.fuzzed(label: label, at: c))
+        checkZone(c)
+        return true
     }
 
     // MARK: - 動かす・止める
@@ -83,25 +185,41 @@ final class AppModel: ObservableObject {
         guard onboarded, !paused else { return }
         if !started { Log.add("すれ違いを開始") }
         started = true
-        if bleOn { ble.start() }
-        loc.start(highAccuracy: highAccuracy)
+        applyBLE()
+        loc.start(highAccuracy: !powerSave)
+        if noMoving { motion.start() }
         rotateTokenIfNeeded()
     }
 
     func stopEngines() {
         started = false
-        ble.stop(); loc.stop()
+        ble.stop(); loc.stop(); motion.stop()
         Log.add("すれ違いを一時停止")
     }
+
+    private func applyBLE() {
+        if bleOn && started && !inZone { ble.start() } else { ble.stop() }
+    }
+
+    private func checkZone(_ c: CLLocationCoordinate2D) {
+        let now = zones.contains { $0.contains(c) }
+        if now != inZone {
+            inZone = now
+            Log.add(now ? "記録しない場所に入った" : "記録しない場所を出た")
+            applyBLE()
+        }
+    }
+
+    private var recording: Bool { !paused && !inZone && !(noMoving && motion.moving) }
 
     func becameActive() {
         guard onboarded else { return }
         startEnginesIfReady()
         loc.nudge()
-        Task { await refresh() }
+        Task { await refreshAll(reveal: true) }
     }
 
-    func wentBackground() {
+    nonisolated func wentBackground() {
         let req = BGAppRefreshTaskRequest(identifier: Self.syncTaskID)
         req.earliestBeginDate = Date(timeIntervalSinceNow: 20 * 60)
         try? BGTaskScheduler.shared.submit(req)
@@ -109,7 +227,10 @@ final class AppModel: ObservableObject {
 
     func handleBackgroundSync(_ task: BGAppRefreshTask) {
         wentBackground()
-        let t = Task { await refresh(); task.setTaskCompleted(success: true) }
+        let t = Task {
+            await self.refreshAll()
+            task.setTaskCompleted(success: true)
+        }
         task.expirationHandler = { t.cancel() }
     }
 
@@ -127,76 +248,217 @@ final class AppModel: ObservableObject {
         token = bytes.map { String(format: "%02x", $0) }.joined()
         tokenAt = Date()
         let tok = token
-        Task { await API.post("v1/token", ["uid": uid, "token": tok]) }
+        Task { await API.post("v1/token", ["token": tok]) }
     }
 
     // MARK: - 拾ったとき
 
     private func sawToken(_ tok: String, rssi: Int) {
+        guard recording else { return }
         Log.add("Bluetoothで誰かを拾った（強さ \(rssi)）")
         Task {
-            await API.post("v1/seen", ["uid": uid, "token": tok, "t": Date().timeIntervalSince1970, "rssi": rssi])
-            await refresh()
+            await API.post("v1/seen", ["token": tok, "t": Date().timeIntervalSince1970, "rssi": rssi])
+            await refreshAll()
         }
     }
 
-    private func sendCell(_ cell: String, at: Date) {
+    private func sendCell(_ cell: String, at: Date, coord: CLLocationCoordinate2D) {
+        checkZone(coord)
+        guard recording else {
+            if inZone { Log.add("記録しない場所なので送らない") } else if motion.moving { Log.add("移動中なので送らない") }
+            return
+        }
         Log.add("マス目を送信 \(cell.prefix(5))**")
         Task {
-            await API.post("v1/area", ["uid": uid, "cell": cell, "t": at.timeIntervalSince1970])
-            await refresh()
+            await API.post("v1/area", ["cell": cell, "t": at.timeIntervalSince1970])
+            await refreshAll()
         }
     }
 
-    /// 近くの人と：見つけたそばからすれ違う（サーバーを待たずに、すぐ並べる）
+    /// 近くの人と：見つけたそばからすれ違う（遅延なし）
     func metNearby(uid other: String, name: String, seconds: Double) {
         Log.add("近くの人と：\(name) を \(String(format: "%.1f", seconds))秒で発見")
-        let now = Date()
-        if let i = encounters.firstIndex(where: { $0.other == other }) {
-            if !encounters[i].methods.contains("nearby") { encounters[i].methods.append("nearby") }
-            encounters[i].last = now
-        } else {
-            encounters.insert(Encounter(other: other, name: name, methods: ["nearby"], first: now, last: now, times: 1), at: 0)
-            known.insert(other)
+        Task {
+            await API.post("v1/met", ["other": other, "t": Date().timeIntervalSince1970])
+            await refreshAll()
         }
-        save()
-        Task { await API.post("v1/met", ["uid": uid, "other": other, "t": now.timeIntervalSince1970]) }
     }
 
-    // MARK: - サーバーから今日のすれ違いを取る
+    // MARK: - サーバーから取る
 
-    @MainActor
-    func refresh() async {
-        guard onboarded, let list = await API.encounters(uid: uid) else { return }
-        let fresh = list.map {
-            Encounter(other: $0.other, name: $0.name, methods: $0.methods,
-                      first: Date(timeIntervalSince1970: $0.first), last: Date(timeIntervalSince1970: $0.last), times: $0.times)
+    private var refreshing = false
+
+    func refreshAll(reveal: Bool = false) async {
+        guard registered, !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        async let h = API.get("v1/home", noDelay ? ["nodelay": "1"] : [:], as: HomeData.self)
+        async let m = API.get("v1/me", as: MeData.self)
+        async let n = API.get("v1/notices", as: [Notice].self)
+        let (hh, mm, nn) = await (h, m, n)
+        offline = hh == nil
+        if let hh {
+            let before = Set(home?.people.map(\.uid) ?? [])
+            for p in hh.people where !before.contains(p.uid) && home != nil {
+                Log.add("すれ違った：\(p.name)")
+                if notifyDebug { Notifier.now("\(p.name)とすれ違った", "テスト用の通知") }
+            }
+            home = hh
+            try? JSONEncoder().encode(hh).write(to: Self.cacheURL("home"), options: .atomic)
+            Notifier.scheduleSummary(hour: notifyHour, count: hh.people.count)
+            // 開いたときの演出：今日、前回より人が増えていたら
+            let today = Day.today()
+            if revealedDay != today { revealedDay = today; revealedCount = 0 }
+            if reveal && hh.people.count > revealedCount { showReveal = true }
         }
-        let newOnes = fresh.filter { !known.contains($0.other) }
-        for e in newOnes {
-            Log.add("すれ違った：\(e.name)（\(e.methods.map(Self.label).joined(separator: "・"))）")
-            if notifyDebug { notify("\(e.name)とすれ違った", body: e.methods.map(Self.label).joined(separator: "・")) }
+        if let mm {
+            me = mm
+            try? JSONEncoder().encode(mm).write(to: Self.cacheURL("me"), options: .atomic)
+            if let h = mm.profile.handle { ud.set(h, forKey: "handle") }
+            name = mm.profile.name
+            if yearAgo {
+                let ago = Day.today(Date().addingTimeInterval(-364 * 86400))
+                Notifier.scheduleYearAgo(hasPhoto: mm.calendar.contains { $0.day == ago })
+            }
         }
-        known.formUnion(fresh.map(\.other))
-        // 近くの人とでサーバーより先に並べた人は残す
-        var merged = fresh
-        for e in encounters where !merged.contains(where: { $0.other == e.other }) { merged.append(e) }
-        encounters = merged.sorted { $0.last > $1.last }
+        if let nn {
+            // 新しいお知らせは通知にも出す（アプリを開いたとき・裏で更新したとき）
+            if !knownNotices.isEmpty {
+                for x in nn where !knownNotices.contains(x.id) && x.t > noticesSeenAt {
+                    Notifier.now("Walkshake", Self.noticeText(x))
+                }
+            }
+            knownNotices = Set(nn.map(\.id))
+            notices = nn
+        }
         lastSync = Date()
-        save()
+        // テスト用：何で拾えたか
+        if debug, let list = await API.encounters() {
+            encounters = list.map { Encounter(other: $0.other, name: $0.name, methods: $0.methods, first: Date(timeIntervalSince1970: $0.first), last: Date(timeIntervalSince1970: $0.last), times: $0.times) }
+        }
+    }
+
+    func revealDone() {
+        revealedCount = home?.people.count ?? 0
+        showReveal = false
+    }
+
+    static func noticeText(_ n: Notice) -> String {
+        let who = n.name ?? "だれか"
+        switch n.kind {
+        case "like": return "\(who)が♡した"
+        case "react": return "\(who)が\(n.text ?? "")でリアクションした"
+        case "comment": return "\(who)からコメント：\(n.text ?? "")"
+        case "friend_req": return "\(who)から友達の申請"
+        case "friend_ok": return "\(who)と友達になった"
+        case "often": return "よくすれ違う人がいる（\(who)）"
+        default: return "お知らせ"
+        }
     }
 
     static func label(_ m: String) -> String {
         switch m { case "ble": return "Bluetooth"; case "area": return "同じ場所"; case "nearby": return "近くの人と"; default: return m }
     }
 
-    private func notify(_ title: String, body: String) {
-        let c = UNMutableNotificationContent()
-        c.title = title; c.body = body
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+    // MARK: - 操作
+
+    func setLike(_ post: Post, _ on: Bool) {
+        update(post.id) { $0.liked = on }
+        Task { await API.post("v1/like", ["post": post.id, "on": on]) }
     }
 
-    private func save() {
-        try? JSONEncoder().encode(encounters).write(to: cacheURL, options: .atomic)
+    func react(_ post: Post, _ emoji: String?) {
+        update(post.id) { $0.reaction = emoji }
+        Task { await API.post("v1/react", ["post": post.id, "emoji": emoji ?? ""]) }
+    }
+
+    func vote(_ post: Post, _ choice: Int) async {
+        guard let r = try? await API.send("v1/vote", ["post": post.id, "choice": choice]), let pct = r["pct"] as? [Int] else { return }
+        update(post.id) { $0.vote = choice; $0.pollPct = pct }
+    }
+
+    /// 失敗したら理由を返す
+    func comment(_ post: Post, _ text: String) async -> String? {
+        if NG.bad(text) { return "連絡先や会う誘いは送れない" }
+        do { _ = try await API.send("v1/comment", ["post": post.id, "text": text]); return nil }
+        catch let f as API.Failure { return f.message == "ng" ? "連絡先や会う誘いは送れない" : "送れなかった" }
+        catch { return "送れなかった" }
+    }
+
+    func mute(_ other: String) {
+        removeLocal(other)
+        Task { await API.post("v1/mute", ["other": other]) }
+    }
+
+    func block(_ other: String) {
+        removeLocal(other)
+        Task { await API.post("v1/block", ["other": other]); await refreshAll() }
+    }
+
+    func report(_ other: String, post: String?, reason: String) {
+        removeLocal(other)
+        Task { await API.post("v1/report", ["other": other, "post": post ?? "", "reason": reason]); await refreshAll() }
+    }
+
+    private func removeLocal(_ other: String) {
+        home?.people.removeAll { $0.uid == other }
+        home?.feed.removeAll { $0.uid == other }
+    }
+
+    private func update(_ id: String, _ f: (inout Post) -> Void) {
+        guard var h = home else { return }
+        for i in h.feed.indices where h.feed[i].id == id { f(&h.feed[i]) }
+        for i in h.people.indices {
+            var st = h.people[i].stories
+            for j in st.indices where st[j].id == id { f(&st[j]) }
+            h.people[i] = Person(uid: h.people[i].uid, name: h.people[i].name, iconv: h.people[i].iconv, friend: h.people[i].friend, times: h.people[i].times, first: h.people[i].first, stories: st)
+        }
+        home = h
+    }
+
+    func upload(image: UIImage, kind: String, scope: String, person: Bool, poll: (String, String)?) async -> String? {
+        guard let b64 = image.jpegBase64() else { return "写真を用意できなかった" }
+        var body: [String: Any] = ["kind": kind, "scope": scope, "person": person, "img": b64]
+        if let p = poll { body["poll"] = ["a": p.0, "b": p.1] }
+        do { _ = try await API.send("v1/post", body); await refreshAll(); return nil }
+        catch let f as API.Failure {
+            switch f.message {
+            case "already": return "今日の1枚はもう上げてある"
+            case "ng": return "投票に使えない言葉が入ってる"
+            case "offline": return "つながらない。もう一度"
+            default: return "上げられなかった"
+            }
+        } catch { return "上げられなかった" }
+    }
+
+    func deletePost(_ id: String) {
+        Task { await API.post("v1/post/delete", ["post": id]); await refreshAll() }
+    }
+
+    func updateProfile(_ fields: [String: Any]) async -> String? {
+        do { _ = try await API.send("v1/profile", fields); await refreshAll(); return nil }
+        catch let f as API.Failure {
+            switch f.message {
+            case "handle_taken": return "このIDはもう使われてる"
+            case "handle": return "IDは英小文字・数字・_ と . で3〜20文字"
+            default: return "保存できなかった"
+            }
+        } catch { return "保存できなかった" }
+    }
+
+    func friend(_ other: String, action: String = "request") async -> String? {
+        do {
+            let r = try await API.send("v1/friend", ["other": other, "action": action])
+            await refreshAll()
+            return r["status"] as? String
+        } catch let f as API.Failure {
+            return f.message == "age" ? "age" : nil
+        } catch { return nil }
+    }
+
+    func findUser(_ handle: String, viaLink: Bool) async -> FoundUser? {
+        var q = ["handle": handle.lowercased().replacingOccurrences(of: "@", with: "")]
+        if viaLink { q["via"] = "link" }
+        return await API.get("v1/user", q, as: FoundUser.self)
     }
 }

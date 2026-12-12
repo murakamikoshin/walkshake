@@ -7,56 +7,214 @@ enum API {
         return URL(string: s.isEmpty ? "https://walkshake-api.murakamikoshin.workers.dev" : s)!
     }()
 
+    /// ログインの代わり：アプリが最初に作る uid と key
+    static var uid: String { AppModel.shared.uid }
+    static var key: String { AppModel.shared.key }
+
+    struct Failure: Error { let code: Int; let message: String }
+
+    // MARK: - 送る
+
+    @discardableResult
+    static func post(_ path: String, _ body: [String: Any]) async -> Bool {
+        (try? await send(path, body)) != nil
+    }
+
+    /// 結果がほしいとき。失敗は Failure で返す（"handle_taken" など）
+    static func send(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
+        var b = body
+        b["uid"] = uid
+        if b["key"] == nil { b["key"] = key }
+        var req = URLRequest(url: base.appendingPathComponent(path))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: b)
+        req.timeoutInterval = 30
+        do {
+            let (d, res) = try await URLSession.shared.data(for: req)
+            let code = (res as? HTTPURLResponse)?.statusCode ?? 0
+            let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:]
+            if code != 200 {
+                let m = obj["error"] as? String ?? "error"
+                Log.add("サーバー \(path) 失敗 \(code) \(m.prefix(60))")
+                throw Failure(code: code, message: m)
+            }
+            return obj
+        } catch let f as Failure {
+            throw f
+        } catch {
+            Log.add("サーバー \(path) つながらない: \(error.localizedDescription)")
+            throw Failure(code: 0, message: "offline")
+        }
+    }
+
+    // MARK: - 取る
+
+    static func get<T: Decodable>(_ path: String, _ extra: [String: String] = [:], as type: T.Type) async -> T? {
+        var c = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "uid", value: uid), URLQueryItem(name: "key", value: key)] + extra.map { URLQueryItem(name: $0.key, value: $0.value) }
+        var req = URLRequest(url: c.url!)
+        req.timeoutInterval = 25
+        do {
+            let (d, res) = try await URLSession.shared.data(for: req)
+            guard (res as? HTTPURLResponse)?.statusCode == 200 else {
+                Log.add("サーバー \(path) 取得失敗 \((res as? HTTPURLResponse)?.statusCode ?? 0)")
+                return nil
+            }
+            return try JSONDecoder().decode(T.self, from: d)
+        } catch {
+            Log.add("サーバー \(path) 取得失敗: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    static func imageURL(_ id: String) -> URL { base.appendingPathComponent("v1/img/\(id)") }
+    static func iconURL(_ uid: String, v: Int) -> URL? {
+        guard v > 0 else { return nil }
+        var c = URLComponents(url: base.appendingPathComponent("v1/icon/\(uid)"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "v", value: String(v))]
+        return c.url
+    }
+    static func inviteURL(_ handle: String) -> URL { base.appendingPathComponent("u/\(handle)") }
+
+    // MARK: - 0.1 からの すれ違い一覧（ログ用）
+
     struct EncounterDTO: Codable {
         let other: String
         let name: String
         let methods: [String]
-        let first: Double   // UNIX 秒
+        let first: Double
         let last: Double
-        let times: Int      // これまでに何日すれ違ったか（同じ日は1回）
+        let times: Int
     }
 
-    @discardableResult
-    static func post(_ path: String, _ body: [String: Any]) async -> Bool {
-        var req = URLRequest(url: base.appendingPathComponent(path))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        req.timeoutInterval = 20
-        do {
-            let (_, res) = try await URLSession.shared.data(for: req)
-            let ok = (res as? HTTPURLResponse)?.statusCode == 200
-            if !ok { Log.add("サーバー \(path) 失敗 \((res as? HTTPURLResponse)?.statusCode ?? 0)") }
-            return ok
-        } catch {
-            Log.add("サーバー \(path) つながらない: \(error.localizedDescription)")
-            return false
-        }
+    static func encounters() async -> [EncounterDTO]? {
+        await get("v1/encounters", ["day": Day.today()], as: [EncounterDTO].self)
     }
+}
 
-    static func encounters(uid: String) async -> [EncounterDTO]? {
-        var c = URLComponents(url: base.appendingPathComponent("v1/encounters"), resolvingAgainstBaseURL: false)!
-        c.queryItems = [URLQueryItem(name: "uid", value: uid), URLQueryItem(name: "day", value: Day.today())]
-        var req = URLRequest(url: c.url!)
-        req.timeoutInterval = 20
-        do {
-            let (d, res) = try await URLSession.shared.data(for: req)
-            guard (res as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            return try JSONDecoder().decode([EncounterDTO].self, from: d)
-        } catch {
-            Log.add("すれ違いの取得に失敗: \(error.localizedDescription)")
-            return nil
-        }
-    }
+// MARK: - サーバーから来るもの
+
+struct Poll: Codable, Equatable { let a: String; let b: String }
+
+struct Post: Codable, Identifiable, Equatable {
+    let id: String
+    let uid: String
+    let kind: String          // "today"（今日の1枚）/ "story"
+    let created: Double
+    let scope: String
+    let poll: Poll?
+    var name: String
+    var iconv: Int
+    var friend: Bool
+    var times: Int
+    var liked: Bool
+    var reaction: String?
+    var canComment: Bool
+    var vote: Int
+    var pollPct: [Int]?
+
+    var date: Date { Date(timeIntervalSince1970: created) }
+}
+
+struct Person: Codable, Identifiable, Equatable {
+    var id: String { uid }
+    let uid: String
+    let name: String
+    let iconv: Int
+    let friend: Bool
+    let times: Int
+    let first: Double
+    let stories: [Post]
+}
+
+struct HomeData: Codable {
+    var people: [Person]
+    var feed: [Post]
+    let now: Double
+}
+
+struct Friend: Codable, Identifiable, Equatable {
+    var id: String { uid }
+    let uid: String
+    let name: String
+    let handle: String?
+    let iconv: Int
+}
+
+struct Profile: Codable, Equatable {
+    let uid: String
+    let name: String
+    let handle: String?
+    let pref: String
+    let country: String
+    let birthyear: Int
+    let searchable: Bool
+    let iconv: Int
+}
+
+struct PrefCount: Codable, Equatable { let pref: String; let n: Int }
+struct CalDay: Codable, Equatable { let id: String; let day: String }
+struct MyStory: Codable, Identifiable, Equatable { let id: String; let created: Double; let poll: Poll? }
+struct MyToday: Codable, Equatable { let id: String; let created: Double }
+
+struct MeData: Codable {
+    let profile: Profile
+    let total: Int
+    let today: Int
+    let prefs: [PrefCount]
+    let countries: Int
+    let likesToday: Int
+    let calendar: [CalDay]
+    let stories: [MyStory]
+    let todayPost: MyToday?
+    let friends: [Friend]
+    let requests: [Friend]
+    let sent: [Friend]
+    let now: Double
+}
+
+struct Notice: Codable, Identifiable, Equatable {
+    let id: String
+    let kind: String          // like / react / comment / friend_req / friend_ok / often
+    let other: String?
+    let name: String?
+    let post: String?
+    let text: String?
+    let t: Double
+}
+
+struct Activity: Codable {
+    struct R: Codable, Hashable { let emoji: String; let name: String? }
+    struct C: Codable, Identifiable { let id: String; let name: String; let text: String; let t: Double }
+    struct P: Codable { let a: String; let b: String; let pct: [Int]; let n: Int }
+    let likes: Int
+    let likers: [String]
+    let reactions: [R]
+    let comments: [C]
+    let poll: P?
+}
+
+struct FoundUser: Codable {
+    let found: Bool
+    let uid: String?
+    let name: String?
+    let handle: String?
+    let iconv: Int?
+    let friend: Bool?
+    let sent: Bool?
+    let got: Bool?
 }
 
 /// 「今日」は日本時間の朝4時で区切る（夜ふかしの0時またぎで日付が変わらないように）
 enum Day {
+    static var cal: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        return c
+    }()
     static func today(_ date: Date = Date()) -> String {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "Asia/Tokyo")!
-        let shifted = date.addingTimeInterval(-4 * 3600)
-        let c = cal.dateComponents([.year, .month, .day], from: shifted)
+        let c = cal.dateComponents([.year, .month, .day], from: date.addingTimeInterval(-4 * 3600))
         return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
     }
 }

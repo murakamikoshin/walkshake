@@ -4,7 +4,9 @@ import CoreLocation
 /// 位置でのすれ違い。「同じ時間に同じマス目（約150m四方）にいた」人どうしを、サーバーが照合する。
 /// 送るのはマス目と時刻だけ。省電力（大きく動いたときだけ）と高精度（50m動くごと）を切り替えて、電池と拾える数を比べる。
 final class LocationEngine: NSObject, CLLocationManagerDelegate {
-    var onCell: (_ cell: String, _ at: Date) -> Void = { _, _ in }
+    var onCell: (_ cell: String, _ at: Date, _ coord: CLLocationCoordinate2D) -> Void = { _, _, _ in }
+    private(set) var lastCoordinate: CLLocationCoordinate2D?
+    var onFix: (CLLocationCoordinate2D) -> Void = { _ in }
     var onAuthChange: (CLAuthorizationStatus) -> Void = { _ in }
 
     private let m = CLLocationManager()
@@ -78,10 +80,12 @@ final class LocationEngine: NSObject, CLLocationManagerDelegate {
     }
 
     private func report(_ c: CLLocationCoordinate2D, at: Date, why: String) {
+        lastCoordinate = c
+        onFix(c)
         let cell = Geohash.encode(lat: c.latitude, lon: c.longitude, precision: 7)
         // 同じマス目なら4分に1回まで
         if cell == lastCell && Date().timeIntervalSince(lastSent) < 240 { return }
         lastCell = cell; lastSent = Date()
-        onCell(cell, at)
+        onCell(cell, at, c)
     }
 }

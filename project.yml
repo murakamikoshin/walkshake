@@ -9,7 +9,7 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: 49Q2CLPBWK
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
     # サーバーの場所。サーバーを出したら workers.dev の URL に変わる
@@ -44,3 +44,9 @@ targets:
         NSLocalNetworkUsageDescription: 「近くの人と」で、近くでアプリを開いている人を探します。
         NSBonjourServices: [_walkshake._tcp, _walkshake._udp]
         BGTaskSchedulerPermittedIdentifiers: [com.koshin.walkshake.sync]
+        NSCameraUsageDescription: 今日の1枚とストーリーを撮るのと、友達のQRコードを読むのに使います。
+        NSMotionUsageDescription: 電車や車で移動している間はすれ違いを記録しないために使います。
+        NSPhotoLibraryUsageDescription: アイコンにする写真を選ぶのに使います。
+        CFBundleURLTypes:
+          - CFBundleURLName: com.koshin.walkshake
+            CFBundleURLSchemes: [walkshake]
