@@ -33,7 +33,7 @@ struct HomeView: View {
                 }
                 tray
                 Divider().overlay(Theme.s2)
-                let feed = app.home?.feed ?? []
+                let feed = (app.home?.feed ?? []).filter { $0.kind == "today" }
                 if feed.isEmpty && (app.home?.people.isEmpty ?? true) {
                     empty
                 } else {
@@ -55,7 +55,7 @@ struct HomeView: View {
     private var notTaken: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text("今日の1枚、まだ撮ってない").font(.system(size: 15, weight: .bold))
+                Text("今日の投稿、まだしてない").font(.system(size: 15, weight: .bold))
             }
             Spacer()
             Button { openCamera = true } label: {
@@ -110,7 +110,7 @@ struct HomeView: View {
             Text("まだ誰ともすれ違ってない").font(.system(size: 17, weight: .bold))
             HStack(spacing: 10) {
                 Button { openCamera = true } label: {
-                    Text("今日の1枚を撮る").font(.system(size: 14, weight: .heavy)).padding(.horizontal, 16).frame(height: 44)
+                    Text("今日の投稿を撮る").font(.system(size: 14, weight: .heavy)).padding(.horizontal, 16).frame(height: 44)
                         .background(Theme.ink).foregroundColor(.black).clipShape(Capsule())
                 }
                 Button { showInvite = true } label: {
@@ -144,7 +144,7 @@ struct PostCard: View {
             }
             .padding(.leading, 16).padding(.trailing, 4).padding(.vertical, 6)
 
-            PostImage(id: post.id)
+            PostImage(id: post.id, aspect: 4.0 / 5.0)
                 .overlay {
                     Image(systemName: "heart.fill").font(.system(size: 96)).foregroundColor(.white)
                         .shadow(radius: 12).scaleEffect(burst ? 1 : 0.4).opacity(burst ? 0.95 : 0)
@@ -156,7 +156,7 @@ struct PostCard: View {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { burst = true }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { withAnimation(.easeOut(duration: 0.25)) { burst = false } }
                 }
-                .accessibilityLabel("\(post.name)の今日の1枚")
+                .accessibilityLabel("\(post.name)の投稿")
 
             HStack(spacing: 4) {
                 Button { app.setLike(post, !post.liked); haptic() } label: {

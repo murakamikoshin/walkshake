@@ -9,6 +9,13 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var versionTaps = 0
     @State private var note: String?
+    @State private var addLogin = false
+
+    private var loginText: String {
+        let l = app.me?.logins ?? []
+        let t = [l.contains("apple") ? "Apple" : nil, l.contains("google") ? "Google" : nil].compactMap { $0 }
+        return t.isEmpty ? "なし" : t.joined(separator: "・")
+    }
 
     var body: some View {
         NavigationStack {
@@ -42,6 +49,9 @@ struct SettingsView: View {
                 } header: { Text("通知") }
 
                 Section {
+                    HStack { Text("メール"); Spacer(); Text(app.me?.email ?? "なし").foregroundColor(Theme.mute) }
+                    HStack { Text("Apple・Google"); Spacer(); Text(loginText).foregroundColor(Theme.mute) }
+                    Button("ログイン方法を足す") { addLogin = true }
                     Toggle("IDで検索できる", isOn: Binding(get: { app.me?.profile.searchable ?? false }, set: { v in Task { _ = await app.updateProfile(["searchable": v]) } }))
                 } header: { Text("アカウント") }
 
@@ -63,6 +73,16 @@ struct SettingsView: View {
         }
         .foregroundColor(Theme.ink)
         .tint(Theme.ink)
+        .sheet(isPresented: $addLogin) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("ログイン方法を足す").font(.system(size: 22, weight: .black)).padding(.top, 24)
+                Text("機種変更や入れ直しのとき、このアカウントに戻れる").font(.system(size: 14)).foregroundColor(Theme.mute)
+                Spacer()
+                LoginButtons { _, _ in addLogin = false; Task { await app.refreshAll() } }
+            }
+            .padding(24).background(Theme.bg.ignoresSafeArea()).foregroundColor(Theme.ink)
+            .presentationDetents([.medium])
+        }
     }
 
     @ViewBuilder private var debugSection: some View {

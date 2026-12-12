@@ -75,7 +75,8 @@ struct CameraPreview: UIViewRepresentable {
     func updateUIView(_ uiView: V, context: Context) {}
 }
 
-/// 撮る：今日の1枚（1日1枚・上げるまで何度でも撮り直せる・上げたら変えられない）／ストーリー（何枚でも・2択の投票をつけられる）
+/// 撮る：インスタと同じく縦長の全画面。シャッターの下（か横スワイプ）で「投稿」と「ストーリー」を切り替える。
+/// 投稿＝今日の1枚（1日1回・上げるまで何度でも撮り直せる・上げたら変えられない・4:5）／ストーリー（何枚でも・2択の投票・9:16）
 struct CameraView: View {
     @EnvironmentObject var app: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -101,27 +102,17 @@ struct CameraView: View {
 
     private var todayDone: Bool { app.me?.todayPost != nil }
 
+    /// 今日の1枚は4:5（インスタの投稿と同じ）、ストーリーは9:16（全画面）
+    private var aspect: CGFloat { mode == "today" ? 4.0 / 5.0 : 9.0 / 16.0 }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(spacing: 16) {
-                HStack {
-                    Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 20, weight: .bold)).frame(width: 44, height: 44) }
-                        .accessibilityLabel("閉じる")
-                    Spacer()
-                    HStack(spacing: 0) {
-                        modeButton("today", "今日の1枚")
-                        modeButton("story", "ストーリー")
-                    }
-                    .background(Capsule().fill(Theme.s1))
-                    Spacer()
-                    Color.clear.frame(width: 44, height: 44)
-                }
-                .padding(.horizontal, 8)
-
+            VStack(spacing: 0) {
                 ZStack {
                     if let img = shown {
-                        Image(uiImage: img).resizable().scaledToFill()
+                        Color.black
+                        Image(uiImage: img).resizable().scaledToFit()
                     } else if cam.denied {
                         VStack(spacing: 12) {
                             Text("カメラが使えない").font(.system(size: 16, weight: .bold))
@@ -130,39 +121,53 @@ struct CameraView: View {
                         }
                     } else {
                         CameraPreview(session: cam.session)
+                        if mode == "today" {
+                            // 今日の1枚で写る範囲（4:5）の外を暗くする
+                            GeometryReader { g in
+                                let h = g.size.width / aspect
+                                let pad = max(0, (g.size.height - h) / 2)
+                                VStack(spacing: 0) {
+                                    Color.black.opacity(0.55).frame(height: pad)
+                                    Spacer()
+                                    Color.black.opacity(0.55).frame(height: pad)
+                                }
+                            }
+                            .allowsHitTesting(false)
+                        }
                     }
                     if flash { Color.white }
                     if checking { ProgressView().tint(.white) }
-                }
-                .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .padding(.horizontal, 12)
 
-                if mode == "today" && todayDone && raw == nil {
-                    Text("今日の1枚はもう上げた").font(.system(size: 14, weight: .bold)).foregroundColor(Theme.mute)
-                }
-
-                if raw != nil {
-                    afterShot
-                } else {
-                    Spacer()
-                    HStack {
-                        scopeButton
-                        Spacer()
-                        Button(action: shoot) {
-                            ZStack {
-                                Circle().fill(Color.white).frame(width: 76, height: 76)
-                                Circle().stroke(Color.black, lineWidth: 3).frame(width: 64, height: 64)
+                    // 上：閉じる・今日の1枚／ストーリー
+                    VStack {
+                        HStack {
+                            Button { dismiss() } label: {
+                                Image(systemName: "xmark").font(.system(size: 20, weight: .bold)).frame(width: 44, height: 44)
+                                    .background(Circle().fill(Color.black.opacity(0.35)))
                             }
+                            .accessibilityLabel("閉じる")
+                            Spacer()
+                            scopeButton
                         }
-                        .disabled(cam.denied || (mode == "today" && todayDone))
-                        .opacity(mode == "today" && todayDone ? 0.3 : 1)
-                        .accessibilityLabel("シャッター")
+                        .padding(10)
                         Spacer()
-                        Color.clear.frame(width: 96, height: 40)
+                        if raw != nil { overlayControls.padding(.bottom, 12) }
+                        else if mode == "today" && todayDone {
+                            Text("今日の投稿はもう上げた。ストーリーなら何枚でも").font(.system(size: 14, weight: .bold))
+                                .padding(.horizontal, 14).frame(height: 34).background(Capsule().fill(Color.black.opacity(0.5))).padding(.bottom, 16)
+                        }
                     }
-                    .padding(.horizontal, 20).padding(.bottom, 24)
                 }
+                .aspectRatio(9.0 / 16.0, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .gesture(DragGesture(minimumDistance: 30).onEnded { v in
+                    // インスタと同じく、横にスワイプで投稿／ストーリーを切り替え
+                    guard raw == nil, abs(v.translation.width) > abs(v.translation.height) else { return }
+                    withAnimation(.easeOut(duration: 0.2)) { mode = v.translation.width < 0 ? "story" : "today" }
+                })
+                .frame(maxHeight: .infinity, alignment: .top)
+
+                bottomBar.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 8)
             }
         }
         .foregroundColor(.white)
@@ -174,20 +179,23 @@ struct CameraView: View {
             if todayDone { mode = "story" }
         }
         .onDisappear { cam.stop() }
-        .alert(hasText ? "文字が写ってる。名札や住所が見えてない？" : (mode == "today" ? "上げたら変えられない" : "上げる？"), isPresented: $confirmPost) {
+        .alert(hasText ? "文字が写ってる。名札や住所が見えてない？" : (mode == "today" ? "投稿したら変えられない" : "上げる？"), isPresented: $confirmPost) {
             Button("上げる") { Task { await post() } }
             Button("やめる", role: .cancel) {}
         } message: {
-            Text(mode == "today" ? "今日の1枚は1日1枚だけ" : "すれ違ってから24時間の人だけが見られる")
+            Text(mode == "today" ? "投稿は1日1回だけ" : "すれ違ってから24時間の人だけが見られる")
         }
     }
 
-    private func modeButton(_ m: String, _ t: String) -> some View {
-        Button { mode = m } label: {
-            Text(t).font(.system(size: 14, weight: .heavy)).padding(.horizontal, 16).frame(height: 36)
-                .background(Capsule().fill(mode == m ? Theme.ink : Color.clear))
-                .foregroundColor(mode == m ? .black : Theme.ink)
+    private func modeTab(_ m: String, _ t: String) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.2)) { mode = m } } label: {
+            VStack(spacing: 4) {
+                Text(t).font(.system(size: 15, weight: .heavy)).foregroundColor(mode == m ? Theme.ink : Theme.mute)
+                Circle().fill(mode == m ? Theme.ink : Color.clear).frame(width: 5, height: 5)
+            }
+            .frame(minWidth: 64, minHeight: 44)
         }
+        .accessibilityLabel(t + (mode == m ? "、選択中" : ""))
     }
 
     private var scopeButton: some View {
@@ -201,26 +209,13 @@ struct CameraView: View {
         .accessibilityLabel("見せる相手：\(scope == "all" ? "みんな" : "友達だけ")")
     }
 
-    private var afterShot: some View {
-        VStack(spacing: 14) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(PhotoFilter.allCases) { f in
-                        Button {
-                            filter = f
-                            if let r = raw { shown = f.apply(r) }
-                        } label: {
-                            Text(f.rawValue).font(.system(size: 13, weight: .heavy)).padding(.horizontal, 14).frame(height: 34)
-                                .background(Capsule().fill(filter == f ? Theme.ink : Theme.s1))
-                                .foregroundColor(filter == f ? .black : Theme.ink)
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
+    /// 撮ったあと写真の上に重ねるもの：加工・人が写ってる知らせ・投票
+    private var overlayControls: some View {
+        VStack(spacing: 10) {
             if person {
                 Text(scope == "friends" ? "人が写ってるので、友達だけに見せる" : "人が写ってる。すれ違った人には見えない")
-                    .font(.system(size: 13, weight: .bold)).foregroundColor(Theme.mute)
+                    .font(.system(size: 13, weight: .bold)).padding(.horizontal, 12).frame(height: 30)
+                    .background(Capsule().fill(Color.black.opacity(0.55)))
             }
             if mode == "story" {
                 if pollOn {
@@ -230,18 +225,61 @@ struct CameraView: View {
                         Button { pollOn = false; pollA = ""; pollB = "" } label: { Image(systemName: "xmark").frame(width: 36, height: 36) }
                             .accessibilityLabel("投票をやめる")
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 12)
                 } else {
                     Button { pollOn = true } label: {
-                        Label("2択の投票をつける", systemImage: "chart.bar.xaxis").font(.system(size: 13, weight: .heavy))
-                            .padding(.horizontal, 14).frame(height: 34).background(Capsule().fill(Theme.s1))
+                        Label("2択の投票", systemImage: "chart.bar.xaxis").font(.system(size: 13, weight: .heavy))
+                            .padding(.horizontal, 14).frame(height: 34).background(Capsule().fill(Color.black.opacity(0.55)))
                     }
                 }
             }
-            if let e = error { Text(e).font(.system(size: 13, weight: .bold)).foregroundColor(Theme.heart) }
-            Spacer()
+            if let e = error {
+                Text(e).font(.system(size: 13, weight: .bold)).foregroundColor(Theme.heart)
+                    .padding(.horizontal, 12).frame(height: 30).background(Capsule().fill(Color.black.opacity(0.7)))
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(PhotoFilter.allCases) { f in
+                        Button {
+                            filter = f
+                            if let r = raw { shown = f.apply(r) }
+                        } label: {
+                            Text(f.rawValue).font(.system(size: 13, weight: .heavy)).padding(.horizontal, 14).frame(height: 34)
+                                .background(Capsule().fill(filter == f ? Theme.ink : Color.black.opacity(0.5)))
+                                .foregroundColor(filter == f ? .black : Theme.ink)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+        }
+    }
+
+    /// 下：撮る前は「見せる相手・シャッター」、撮ったあとは「撮り直す・見せる相手・上げる」
+    @ViewBuilder private var bottomBar: some View {
+        if raw == nil {
+            VStack(spacing: 14) {
+            HStack {
+                Spacer()
+                Button(action: shoot) {
+                    ZStack {
+                        Circle().fill(Color.white).frame(width: 76, height: 76)
+                        Circle().stroke(Color.black, lineWidth: 3).frame(width: 64, height: 64)
+                    }
+                }
+                .disabled(cam.denied || (mode == "today" && todayDone))
+                .opacity(mode == "today" && todayDone ? 0.3 : 1)
+                .accessibilityLabel("シャッター")
+                Spacer()
+            }
+            // シャッターの下で切り替え（インスタと同じ位置）
+            HStack(spacing: 26) {
+                modeTab("today", "投稿")
+                modeTab("story", "ストーリー")
+            }
+            }
+        } else {
             HStack(spacing: 10) {
-                scopeButton
                 Button { raw = nil; shown = nil; filter = .none; error = nil } label: {
                     Text("撮り直す").font(.system(size: 15, weight: .heavy)).frame(maxWidth: .infinity).frame(height: 50)
                         .background(Capsule().fill(Theme.s1))
@@ -257,14 +295,13 @@ struct CameraView: View {
                 }
                 .disabled(posting || checking)
             }
-            .padding(.horizontal, 16).padding(.bottom, 16)
         }
     }
 
     private func pollField(_ b: Binding<String>, _ p: String) -> some View {
         TextField("", text: b, prompt: Text(p).foregroundColor(Theme.mute))
             .font(.system(size: 15, weight: .bold)).padding(.horizontal, 12).frame(height: 40)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.s1))
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.6)))
             .onChange(of: b.wrappedValue) { _, v in if v.count > 16 { b.wrappedValue = String(v.prefix(16)) } }
     }
 
@@ -273,7 +310,7 @@ struct CameraView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { withAnimation { flash = false } }
         cam.shoot { img in
             guard let img else { error = "撮れなかった"; return }
-            let sq = img.squared(1080)
+            let sq = img.cropped(aspect: aspect, width: 1080)
             raw = sq; shown = sq; filter = .none; error = nil
             checking = true
             Task {

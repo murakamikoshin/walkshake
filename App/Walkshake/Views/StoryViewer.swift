@@ -61,11 +61,8 @@ struct StoryViewer: View {
     /// ♡などを押したあとも最新の状態で出す
     private func live(_ p: Person) -> Person { app.home?.people.first { $0.uid == p.uid } ?? p }
 
-    private func items(_ p: Person) -> [Post] {
-        if !p.stories.isEmpty { return p.stories }
-        if let t = app.home?.feed.first(where: { $0.uid == p.uid }) { return [t] }
-        return []
-    }
+    /// ストーリーだけを出す（今日の1枚は下の投稿の所だけ。ストーリーがない人はカードだけ）
+    private func items(_ p: Person) -> [Post] { p.stories.filter { $0.kind == "story" } }
 
     @ViewBuilder
     private func personPage(_ p: Person) -> some View {
@@ -100,9 +97,9 @@ struct StoryViewer: View {
             .padding(.leading, 12).padding(.top, 6)
 
             Spacer(minLength: 0)
-            ZStack {
+            ZStack(alignment: .bottom) {
                 if let c = cur {
-                    PostImage(id: c.id, corner: 14)
+                    PostImage(id: c.id, corner: 14, aspect: c.kind == "story" ? 9.0 / 16.0 : 4.0 / 5.0)
                         .overlay {
                             Image(systemName: "heart.fill").font(.system(size: 96)).foregroundColor(.white)
                                 .shadow(radius: 12).scaleEffect(burst ? 1 : 0.4).opacity(burst ? 0.95 : 0)
@@ -123,10 +120,10 @@ struct StoryViewer: View {
                         .onTapGesture { next() }
                 }
                 .onLongPressGesture(minimumDuration: 0.25, maximumDistance: 30, pressing: { paused = $0 }, perform: {})
+                // 投票は写真の上に重ねる（インスタと同じ）
+                if let c = cur, let poll = c.poll { pollView(c, poll).padding(.bottom, 24) }
             }
             .padding(.horizontal, 6)
-
-            if let c = cur, let poll = c.poll { pollView(c, poll).padding(.top, 14) }
             Spacer(minLength: 0)
 
             if let c = cur { actions(c, p) }
@@ -164,7 +161,7 @@ struct StoryViewer: View {
                         }
                         .padding(.horizontal, 14)
                     }
-                    .frame(height: 48).background(Color.white.opacity(0.1)).clipShape(RoundedRectangle(cornerRadius: 14))
+                    .frame(height: 48).background(Color.black.opacity(0.55)).clipShape(RoundedRectangle(cornerRadius: 14))
                 }
                 .disabled(c.vote >= 0)
             }

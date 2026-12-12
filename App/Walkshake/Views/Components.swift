@@ -34,17 +34,23 @@ struct Avatar: View {
 struct PostImage: View {
     let id: String
     var corner: CGFloat = 0
+    /// 幅/高さ。今日の1枚は4:5、ストーリーは9:16、一覧のマスは1:1（はみ出た所は切る）
+    var aspect: CGFloat = 1
 
     var body: some View {
-        AsyncImage(url: API.imageURL(id), transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-            switch phase {
-            case .success(let img): img.resizable().scaledToFill()
-            case .failure: Theme.s1.overlay(Image(systemName: "photo").foregroundColor(Theme.mute))
-            default: Theme.s1.overlay(ProgressView().tint(Theme.mute))
+        Color.clear
+            .aspectRatio(aspect, contentMode: .fit)
+            .overlay {
+                AsyncImage(url: API.imageURL(id), transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+                    switch phase {
+                    case .success(let img): img.resizable().scaledToFill()
+                    case .failure: Theme.s1.overlay(Image(systemName: "photo").foregroundColor(Theme.mute))
+                    default: Theme.s1.overlay(ProgressView().tint(Theme.mute))
+                    }
+                }
             }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .contentShape(Rectangle())
     }
 }
 

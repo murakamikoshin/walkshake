@@ -27,10 +27,17 @@ struct OnboardingView: View {
             switch step {
             case 0:
                 Spacer()
-                Image("LaunchLogo").resizable().scaledToFit().frame(width: 120)
-                Text("歩くだけで、\nすれ違った人が\nたまっていく。").font(.system(size: 34, weight: .black)).lineSpacing(4).padding(.top, 28)
+                Image("LaunchLogo").resizable().scaledToFit().frame(width: 110)
+                Text("歩くだけで、\nすれ違った人が\nたまっていく。").font(.system(size: 32, weight: .black)).lineSpacing(4).padding(.top, 24)
                 Spacer()
-                PrimaryButton(title: "はじめる") { step = 1 }
+                LoginButtons { r, suggested in
+                    switch r {
+                    case .loggedIn: step = 4                      // 前のアカウントに戻れた：許可の説明へ
+                    default:
+                        if let n = suggested, name.isEmpty { name = String(n.prefix(20)) }
+                        step = 1                                  // 初めて：名前から
+                    }
+                }
             case 1:
                 title("名前")
                 field($name, "なぎ")

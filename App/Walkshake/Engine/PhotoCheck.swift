@@ -77,5 +77,18 @@ extension UIImage {
         }
     }
 
+    /// 縦横比 aspect（幅/高さ）で真ん中を切り出して、幅 width に縮める（メタデータはここで全部消える）
+    func cropped(aspect: CGFloat, width: CGFloat) -> UIImage {
+        var w = size.width, h = w / aspect
+        if h > size.height { h = size.height; w = h * aspect }
+        let crop = CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+        let outW = min(width, w), outH = outW / aspect
+        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: outW, height: outH), format: fmt).image { _ in
+            let k = outW / w
+            self.draw(in: CGRect(x: -crop.minX * k, y: -crop.minY * k, width: size.width * k, height: size.height * k))
+        }
+    }
+
     func jpegBase64(_ q: CGFloat = 0.72) -> String? { jpegData(compressionQuality: q)?.base64EncodedString() }
 }

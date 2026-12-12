@@ -15,11 +15,12 @@ struct MeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 32) {
                 header
+                Divider().overlay(Theme.s2).padding(.horizontal, 20)
                 records
             }
-            .padding(.bottom, 30)
+            .padding(.top, 16).padding(.bottom, 40)
         }
         .refreshable { await app.refreshAll() }
         .sheet(isPresented: $editing) { ProfileEditView() }
@@ -36,16 +37,16 @@ struct MeView: View {
 
     private var header: some View {
         let m = app.me
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 18) {
+        return VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 12) {
                 Avatar(uid: app.uid, name: app.name, iconv: m?.profile.iconv ?? 0, size: 84)
                 Spacer()
                 stat(m?.total ?? 0, "すれ違い") { zukan = true }
                 stat(m?.prefs.count ?? 0, "都道府県") { zukan = true }
                 stat(m?.countries ?? 1, "国・地域") { zukan = true }
             }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(app.name).font(.system(size: 20, weight: .heavy))
+            VStack(alignment: .leading, spacing: 6) {
+                Text(app.name).font(.system(size: 22, weight: .heavy))
                 HStack(spacing: 8) {
                     if let h = m?.profile.handle { Text("@\(h)").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.mute) }
                     if let p = m?.profile.pref, !p.isEmpty { Text(p).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.mute) }
@@ -60,12 +61,12 @@ struct MeView: View {
                     }
             }
         }
-        .padding(.horizontal, 16).padding(.top, 6)
+        .padding(.horizontal, 20)
     }
 
     private func stat(_ n: Int, _ label: String, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
-            VStack(spacing: 2) {
+            VStack(spacing: 4) {
                 Text(n.formatted()).font(.system(size: 20, weight: .black))
                 Text(label).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.mute)
             }
@@ -92,8 +93,8 @@ struct MeView: View {
 
     private var records: some View {
         let m = app.me
-        return VStack(alignment: .leading, spacing: 14) {
-            Text("記録").font(.system(size: 17, weight: .heavy)).padding(.horizontal, 16)
+        return VStack(alignment: .leading, spacing: 20) {
+            Text("記録").font(.system(size: 17, weight: .heavy)).padding(.horizontal, 20)
             // 今日の1枚
             HStack(alignment: .top, spacing: 14) {
                 Group {
@@ -102,7 +103,7 @@ struct MeView: View {
                     } else {
                         Button { openCamera = true } label: {
                             RoundedRectangle(cornerRadius: 16).fill(Theme.s1)
-                                .overlay(VStack(spacing: 6) { Image(systemName: "camera").font(.system(size: 22)); Text("今日の1枚").font(.system(size: 13, weight: .bold)) })
+                                .overlay(VStack(spacing: 6) { Image(systemName: "camera").font(.system(size: 22)); Text("今日の投稿").font(.system(size: 13, weight: .bold)) })
                         }
                         .foregroundColor(Theme.ink)
                     }
@@ -121,11 +122,11 @@ struct MeView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
 
             // 自分のストーリー（あとN時間・消せる）
             if let st = m?.stories, !st.isEmpty {
-                Text("ストーリー").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute).padding(.horizontal, 16)
+                Text("ストーリー").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute).padding(.horizontal, 20)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(st) { s in
@@ -142,12 +143,12 @@ struct MeView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 20)
                 }
             }
 
             // 30日のカレンダー（今日の1枚がマスに並ぶ）
-            Text("30日").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute).padding(.horizontal, 16)
+            Text("30日").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute).padding(.horizontal, 20)
             calendar(m?.calendar ?? [])
         }
     }
@@ -168,7 +169,7 @@ struct MeView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 20)
     }
 }
 
@@ -184,20 +185,20 @@ struct ActivitySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    PostImage(id: postID, corner: 18).padding(.horizontal, 16)
+                    PostImage(id: postID, corner: 18, aspect: 4.0 / 5.0).padding(.horizontal, 20)
                     if let a {
                         HStack(spacing: 8) {
                             Image(systemName: "heart.fill").foregroundColor(Theme.heart)
                             Text("\(a.likes)").font(.system(size: 17, weight: .heavy))
                             if !a.likers.isEmpty { Text(a.likers.joined(separator: "、")).font(.system(size: 13)).foregroundColor(Theme.mute).lineLimit(2) }
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 20)
                         if let p = a.poll {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("投票 \(p.n)人").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute)
                                 bar(p.a, p.pct[0]); bar(p.b, p.pct[1])
                             }
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 20)
                         }
                         if !a.reactions.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
@@ -206,7 +207,7 @@ struct ActivitySheet: View {
                                     HStack { Text(r.emoji).font(.system(size: 22)); Text(r.name ?? "すれ違った人").font(.system(size: 14, weight: .semibold)) }
                                 }
                             }
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 20)
                         }
                         if !a.comments.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
@@ -218,13 +219,13 @@ struct ActivitySheet: View {
                                     }
                                 }
                             }
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 20)
                         }
                         if a.likes == 0 && a.reactions.isEmpty && a.comments.isEmpty && a.poll == nil {
-                            Text("まだ反応はない").font(.system(size: 14)).foregroundColor(Theme.mute).padding(.horizontal, 16)
+                            Text("まだ反応はない").font(.system(size: 14)).foregroundColor(Theme.mute).padding(.horizontal, 20)
                         }
                     } else if loaded {
-                        Text("読み込めなかった").foregroundColor(Theme.mute).padding(.horizontal, 16)
+                        Text("読み込めなかった").foregroundColor(Theme.mute).padding(.horizontal, 20)
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
                     }
@@ -261,7 +262,7 @@ struct ZukanView: View {
                 let counts = Dictionary((app.me?.prefs ?? []).map { ($0.pref, $0.n) }, uniquingKeysWith: +)
                 let mine = app.me?.profile.pref ?? ""
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("\(counts.count) / 47").font(.system(size: 34, weight: .black)).padding(.horizontal, 16)
+                    Text("\(counts.count) / 47").font(.system(size: 34, weight: .black)).padding(.horizontal, 20)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                         ForEach(prefectures, id: \.self) { p in
                             let n = counts[p] ?? 0
@@ -274,12 +275,12 @@ struct ZukanView: View {
                             .foregroundColor(p == mine || n > 0 ? .black : Theme.mute)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 20)
                     if !counts.isEmpty {
-                        Text("多い順").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute).padding(.horizontal, 16)
+                        Text("多い順").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute).padding(.horizontal, 20)
                         ForEach(counts.sorted { $0.value > $1.value }, id: \.key) { k, v in
                             HStack { Text(k).font(.system(size: 15, weight: .bold)); Spacer(); Text("\(v)人").font(.system(size: 15, weight: .heavy)) }
-                                .padding(.horizontal, 16)
+                                .padding(.horizontal, 20)
                         }
                     }
                 }

@@ -160,7 +160,7 @@ struct FriendsView: View {
                 if let h = Self.handle(from: code) { search(h, link: true) } else { note = "Walkshakeのコードじゃない" }
             }
         }
-        .alert("友達になると、この人にあなたの顔と今日の1枚が見える", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
+        .alert("友達になると、この人にあなたの顔と毎日の投稿が見える", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
             Button(confirm?.got == true ? "友達になる" : "申請する") {
                 guard let c = confirm, let u = c.uid else { return }
                 Task {

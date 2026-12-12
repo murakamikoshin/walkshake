@@ -172,6 +172,8 @@ struct MeData: Codable {
     let requests: [Friend]
     let sent: [Friend]
     let now: Double
+    let email: String?
+    let logins: [String]?
 }
 
 struct Notice: Codable, Identifiable, Equatable {

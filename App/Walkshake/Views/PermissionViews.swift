@@ -104,7 +104,7 @@ enum PermissionText {
         buttons: ["許可しない", "許可"], pick: 1)
     static let camera = MockAlert(
         title: "“Walkshake”がカメラへのアクセスを求めています",
-        message: "今日の1枚とストーリーを撮るのと、友達のQRコードを読むのに使います。",
+        message: "投稿とストーリーを撮るのと、友達のQRコードを読むのに使います。",
         buttons: ["許可しない", "許可"], pick: 1)
     static let localNetwork = MockAlert(
         title: "“Walkshake”がローカルネットワーク上のデバイスの検索および接続を求めています",
@@ -118,7 +118,7 @@ struct CameraPermissionView: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         PermissionStep(icon: "camera", title: "カメラ",
-                       points: ["今日の1枚とストーリーを撮る", "友達のQRコードを読む", "撮った写真の場所の情報は消してから送る"],
+                       points: ["投稿とストーリーを撮る", "友達のQRコードを読む", "撮った写真の場所の情報は消してから送る"],
                        alert: PermissionText.camera) {
             AVCaptureDevice.requestAccess(for: .video) { _ in DispatchQueue.main.async { done() } }
         } skip: { dismiss() }

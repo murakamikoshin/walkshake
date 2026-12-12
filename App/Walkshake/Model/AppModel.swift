@@ -163,6 +163,66 @@ final class AppModel: ObservableObject {
         } catch { return "登録できなかった" }
     }
 
+    // MARK: - メールアドレス
+
+    enum EmailResult { case linked, loggedIn(String), failed(String) }
+
+    /// 確認コードを送る。失敗したら理由
+    func emailStart(_ email: String) async -> String? {
+        do { _ = try await API.send("v1/email/start", ["email": email]); return nil }
+        catch let f as API.Failure {
+            switch f.message {
+            case "email": return "メールアドレスの形がちがう"
+            case "wait": return "1分待ってからもう一度"
+            case "limit": return "今日はもう送れない。明日もう一度"
+            case "offline": return "つながらない。電波のいい所でもう一度"
+            default: return "メールを送れなかった"
+            }
+        } catch { return "メールを送れなかった" }
+    }
+
+    func emailVerify(_ email: String, code: String) async -> EmailResult {
+        do {
+            let r = try await API.send("v1/email/verify", ["email": email, "code": code])
+            if let res = await adopt(r) { return res }
+            await refreshAll()
+            return .linked
+        } catch let f as API.Failure {
+            switch f.message {
+            case "code": return .failed("コードがちがう")
+            case "expired": return .failed("コードの期限が切れた。送り直して")
+            case "tries": return .failed("間違いが多いので、送り直して")
+            default: return .failed("確かめられなかった")
+            }
+        } catch { return .failed("確かめられなかった") }
+    }
+
+    /// 登録済みのアカウントだったら、この端末をそのアカウントに切り替える
+    private func adopt(_ r: [String: Any]) async -> EmailResult? {
+        guard r["existing"] as? Bool == true, let u = r["uid"] as? String, let k = r["key"] as? String else { return nil }
+        stopEngines()
+        uid = u; key = k
+        name = r["name"] as? String ?? ""
+        if let h = r["handle"] as? String { ud.set(h, forKey: "handle") }
+        token = ""
+        registered = true
+        home = nil; me = nil
+        await refreshAll()
+        return .loggedIn(name)
+    }
+
+    /// Apple・Googleでログイン
+    func signIn(provider: String, idToken: String) async -> EmailResult {
+        do {
+            let r = try await API.send("v1/auth/\(provider)", ["idToken": idToken])
+            if let res = await adopt(r) { return res }
+            await refreshAll()
+            return .linked
+        } catch {
+            return .failed("ログインできなかった")
+        }
+    }
+
     func finishOnboarding() {
         onboarded = true
         startEnginesIfReady()

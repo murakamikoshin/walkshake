@@ -65,6 +65,64 @@ const NG = [/\d{8,}/, /https?/, /www/, /\.(com|jp|net|me|io)/, /@/, /line|らい
   /あおう|あおっ|あいたい|あえる/, /まちあわせ/, /のもう|のみいこ|のみにいこ/, /でーと|ごはんいこ/, /dm|でぃーえむ/, /idおしえ|でんわばんごう|れんらくさき/];
 const ngBad = (s) => { const n = norm(s); return NG.some((r) => r.test(n)); };
 
+
+// ---------- メール（確認コード） ----------
+const okEmail = (e) => typeof e === "string" && e.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+async function sha(s) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function sendMail(env, to, code) {
+  if (!env.RESEND_API_KEY) throw new Error("mail not configured");
+  const from = env.MAIL_FROM || "Walkshake <no-reply@send.koshinstudio.com>";
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      from, to: [to], subject: `Walkshakeの確認コード ${code}`,
+      text: `Walkshakeの確認コードは ${code} です。\n10分で使えなくなります。\n心当たりがなければ、このメールは消してください。`,
+      html: `<div style="font-family:-apple-system,sans-serif;padding:24px"><p>Walkshakeの確認コード</p><p style="font-size:34px;font-weight:800;letter-spacing:6px">${code}</p><p style="color:#777">10分で使えなくなります。心当たりがなければ、このメールは消してください。</p></div>`,
+    }),
+  });
+  if (!r.ok) throw new Error("mail " + r.status + " " + (await r.text()).slice(0, 200));
+}
+
+
+// ---------- Apple・Googleでログイン（IDトークンを確かめる） ----------
+const b64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+const JWKS = {
+  apple: { url: "https://appleid.apple.com/auth/keys", iss: ["https://appleid.apple.com"] },
+  google: { url: "https://www.googleapis.com/oauth2/v3/certs", iss: ["https://accounts.google.com", "accounts.google.com"] },
+};
+async function verifyIdToken(provider, token, aud) {
+  const [h, p, sig] = String(token || "").split(".");
+  if (!h || !p || !sig) throw new Error("token");
+  const header = JSON.parse(new TextDecoder().decode(b64url(h)));
+  const claims = JSON.parse(new TextDecoder().decode(b64url(p)));
+  const { keys } = await (await fetch(JWKS[provider].url, { cf: { cacheTtl: 3600 } })).json();
+  const jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk || header.alg !== "RS256") throw new Error("key");
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64url(sig), new TextEncoder().encode(h + "." + p));
+  if (!ok) throw new Error("sig");
+  const now = Math.floor(Date.now() / 1000);
+  if (!JWKS[provider].iss.includes(claims.iss)) throw new Error("iss");
+  const auds = String(aud || "").split(",").filter(Boolean);
+  if (!auds.includes(claims.aud)) throw new Error("aud");
+  if (claims.exp < now) throw new Error("exp");
+  return claims;
+}
+// ログインの共通：登録済みならそのアカウントに入る。新しければこの端末のアカウントにつなぐ
+async function signIn(env, uid, key, provider, sub, email) {
+  const now = Math.floor(Date.now() / 1000);
+  const known = await env.DB.prepare(`SELECT i.uid, p.key, p.name, p.handle FROM identities i JOIN profiles p ON p.uid = i.uid WHERE i.provider = ?1 AND i.sub = ?2`).bind(provider, sub).first();
+  if (known) return json({ ok: true, existing: true, uid: known.uid, key: known.key, name: known.name, handle: known.handle });
+  const hasProfile = await env.DB.prepare(`SELECT 1 FROM profiles WHERE uid = ?1`).bind(uid).first();
+  if (hasProfile && !(await auth(env, uid, key))) return bad("auth", 401);
+  await env.DB.prepare(`INSERT OR REPLACE INTO identities (provider, sub, uid, email, t) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(provider, sub, uid, email || null, now).run();
+  return json({ ok: true, existing: false });
+}
+
 // ---------- 共通 ----------
 function vis(a, b, day, first, methods) {
   // 12/12：すれ違いは見つけた瞬間に見える（遅延なし）
@@ -239,6 +297,8 @@ async function me(env, prof) {
     countries: 1, likesToday: likes.results[0]?.n || 0,
     calendar: cal.results, stories: stories.results.map((s) => ({ id: s.id, created: s.created, poll: s.poll_a ? { a: s.poll_a, b: s.poll_b } : null })),
     todayPost: todayPost.results[0] || null, friends, requests, sent, now,
+    email: (await env.DB.prepare(`SELECT email FROM emails WHERE uid = ?1`).bind(uid).first())?.email || null,
+    logins: (await env.DB.prepare(`SELECT provider FROM identities WHERE uid = ?1`).bind(uid).all()).results.map((r) => r.provider),
   };
 }
 
@@ -376,6 +436,52 @@ export default {
           const { results } = await env.DB.prepare(sql).bind(t - WINDOW, t + WINDOW, uid, ...near).all();
           for (const r of results) await record(env, uid, r.uid, "area", t);
           return json({ ok: true, matched: results.length });
+        }
+        case "/v1/email/start": {
+          // 確認コードを送る。同じアドレスへは1分に1回・1日10回まで
+          const email = String(body.email || "").trim().toLowerCase();
+          if (!okEmail(email)) return bad("email");
+          const today = dayOf(now);
+          const ex = await env.DB.prepare(`SELECT sent, count, day FROM email_codes WHERE email = ?1`).bind(email).first();
+          if (ex && now - ex.sent < 60) return bad("wait", 429);
+          if (ex && ex.day === today && ex.count >= 10) return bad("limit", 429);
+          const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+          try { await sendMail(env, email, code); } catch (e) { return json({ error: "mail", detail: String(e.message || e) }, 502); }
+          const count = ex && ex.day === today ? ex.count + 1 : 1;
+          await env.DB.prepare(`INSERT OR REPLACE INTO email_codes (email, hash, exp, tries, sent, count, day) VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6)`)
+            .bind(email, await sha(email + ":" + code), now + 600, now, count, today).run();
+          const known = await env.DB.prepare(`SELECT 1 FROM emails WHERE email = ?1`).bind(email).first();
+          return json({ ok: true, existing: !!known });
+        }
+        case "/v1/email/verify": {
+          // コードが合えば：登録済みのアドレスならそのアカウントに入る（機種変更・入れ直し）。新しいアドレスならこの端末のアカウントにつなぐ
+          const email = String(body.email || "").trim().toLowerCase();
+          const row = await env.DB.prepare(`SELECT hash, exp, tries FROM email_codes WHERE email = ?1`).bind(email).first();
+          if (!row || row.exp < now) return bad("expired");
+          if (row.tries >= 5) return bad("tries", 429);
+          if ((await sha(email + ":" + String(body.code || "").trim())) !== row.hash) {
+            await env.DB.prepare(`UPDATE email_codes SET tries = tries + 1 WHERE email = ?1`).bind(email).run();
+            return bad("code");
+          }
+          await env.DB.prepare(`DELETE FROM email_codes WHERE email = ?1`).bind(email).run();
+          const known = await env.DB.prepare(`SELECT e.uid, p.key, p.name, p.handle FROM emails e JOIN profiles p ON p.uid = e.uid WHERE e.email = ?1`).bind(email).first();
+          if (known) return json({ ok: true, existing: true, uid: known.uid, key: known.key, name: known.name, handle: known.handle });
+          // もう登録してある端末のアカウントにつなぐときは、その端末の合言葉も要る（他人のアカウントにメールをつながせない）
+          const hasProfile = await env.DB.prepare(`SELECT 1 FROM profiles WHERE uid = ?1`).bind(uid).first();
+          if (hasProfile && !(await auth(env, uid, body.key))) return bad("auth", 401);
+          await env.DB.batch([
+            env.DB.prepare(`DELETE FROM emails WHERE uid = ?1`).bind(uid),
+            env.DB.prepare(`INSERT INTO emails (email, uid, t) VALUES (?1, ?2, ?3)`).bind(email, uid, now),
+          ]);
+          return json({ ok: true, existing: false });
+        }
+        case "/v1/auth/apple":
+        case "/v1/auth/google": {
+          const provider = path.endsWith("apple") ? "apple" : "google";
+          let c;
+          try { c = await verifyIdToken(provider, body.idToken, provider === "apple" ? (env.APPLE_AUD || "com.koshin.walkshake") : env.GOOGLE_CLIENT_ID); }
+          catch (e) { return bad("token: " + (e.message || e), 401); }
+          return await signIn(env, uid, body.key, provider, c.sub, c.email);
         }
         case "/v1/register": {
           // 名前・ID・県・生まれた年。key はアプリが作った合言葉（以後の操作に使う）
