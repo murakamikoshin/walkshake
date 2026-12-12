@@ -1,0 +1,33 @@
+# サーバー（Cloudflare Worker + D1）を出す。server/ を変えて main に push すると動く。手動でも動かせる。
+# 必要な Secrets: CLOUDFLARE_API_TOKEN（Workers と D1 の編集権限）/ CLOUDFLARE_ACCOUNT_ID
+name: Server
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [server/**]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --silent
+      - name: D1 を用意（なければ作る）
+        run: |
+          ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const l=JSON.parse(s);const d=l.find(x=>x.name==="walkshake");console.log(d?d.uuid:"")})')
+          if [ -z "$ID" ]; then npx wrangler d1 create walkshake; ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{console.log(JSON.parse(s).find(x=>x.name==="walkshake").uuid)})'); fi
+          sed -i "s/REPLACE_WITH_D1_ID/$ID/" wrangler.toml
+          npx wrangler d1 execute walkshake --remote --file=schema.sql --yes
+      - name: Deploy
+        run: npx wrangler deploy | tee deploy.log
+      - name: URL
+        run: grep -o 'https://[a-z0-9.-]*workers.dev' deploy.log | head -1

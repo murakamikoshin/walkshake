@@ -1,0 +1,12 @@
+name = "walkshake-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "walkshake"
+database_id = "REPLACE_WITH_D1_ID"
+
+# 古いマス目と合言葉を1時間ごとに消す
+[triggers]
+crons = ["17 * * * *"]
