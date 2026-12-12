@@ -502,6 +502,7 @@ final class AppModel: ObservableObject {
         do { _ = try await API.send("v1/profile", fields); await refreshAll(); return nil }
         catch let f as API.Failure {
             switch f.message {
+            case "handle_wait": return "IDは30日に1回しか変えられない"
             case "handle_taken": return "このIDはもう使われてる"
             case "handle": return "IDは英小文字・数字・_ と . で3〜20文字"
             default: return "保存できなかった"

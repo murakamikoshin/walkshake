@@ -15,6 +15,7 @@ struct ProfileEditView: View {
     @State private var icon: UIImage?
     @State private var removeIcon = false
     @State private var shooting = false
+    private var handleLocked: Bool { (app.me?.handleChangeAt ?? 0) > Date().timeIntervalSince1970 }
     @State private var error: String?
     @State private var saving = false
 
@@ -43,8 +44,16 @@ struct ProfileEditView: View {
                 }
                 .listRowBackground(Color.clear)
                 Section("名前") { TextField("名前", text: $name) }
-                Section("ID") {
+                Section {
                     HStack { Text("@").foregroundColor(Theme.mute); TextField("id", text: $handle).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                        .disabled(handleLocked)
+                        .foregroundColor(handleLocked ? Theme.mute : Theme.ink)
+                } header: { Text("ID") } footer: {
+                    if let at = app.me?.handleChangeAt, handleLocked {
+                        Text("あと\(max(1, Int(ceil((at - Date().timeIntervalSince1970) / 86400))))日で変えられる")
+                    } else {
+                        Text("IDは30日に1回だけ変えられる。変えると前の招待リンクとQRは使えなくなる")
+                    }
                 }
                 Section("住んでいる県") {
                     Picker("県", selection: $pref) { ForEach(prefectures, id: \.self) { Text($0).tag($0) } }
