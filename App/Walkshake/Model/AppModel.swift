@@ -265,7 +265,8 @@ final class AppModel: ObservableObject {
     }
 
     private func checkZone(_ c: CLLocationCoordinate2D) {
-        let now = zones.contains { $0.contains(c) }
+        // 12/13：家の近くでもすれ違う（記録しない場所は使わない）
+        let now = false
         if now != inZone {
             inZone = now
             Log.add(now ? "記録しない場所に入った" : "記録しない場所を出た")

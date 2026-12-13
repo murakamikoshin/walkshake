@@ -80,7 +80,7 @@ struct OnboardingView: View {
                 }
             case 4:
                 PermissionStep(icon: "location", title: "位置情報",
-                               points: ["同じ時間に近くにいた人とすれ違う", "送るのはだいたいのマス目だけ。位置は誰にも見せない", "家の近くでは記録しない"],
+                               points: ["同じ時間に近くにいた人とすれ違う", "送るのはだいたいのマス目だけ。位置は誰にも見せない", "送った場所は1日で消える"],
                                alert: PermissionText.locationWhenInUse,
                                note: "「1度だけ許可」だと、次に開いたときまた聞かれて、すれ違いも止まる") {
                     if app.locationStatus == .notDetermined { app.loc.requestWhenInUse() } else { step = 5 }
@@ -93,8 +93,8 @@ struct OnboardingView: View {
                     app.loc.requestAlways()
                     askedAlways = true; sawInactive = false
                     // 許可画面が出なかったときだけ自動で次へ（出たときは閉じたあとに次へ）
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if step == 5 && !sawInactive { step = 6 } }
-                } skip: { step = 6 }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if step == 5 && !sawInactive { step = 7 } }
+                } skip: { step = 7 }
             case 6:
                 title("家の場所")
                 Text("家の近くではすれ違わない。場所は少しずらして、このiPhoneの中だけに保存する").font(.system(size: 15)).foregroundColor(Theme.mute).padding(.top, 12)
@@ -137,15 +137,15 @@ struct OnboardingView: View {
         .onAppear { app.loc.nudge() }
         .onChange(of: phase) { _, p in
             if p == .inactive { sawInactive = true }
-            if p == .active && step == 5 && askedAlways && sawInactive { app.loc.nudge(); step = 6 }
+            if p == .active && step == 5 && askedAlways && sawInactive { app.loc.nudge(); step = 7 }
         }
         .onChange(of: app.locationStatus) { _, st in
             // 許可画面で選んだら次へ
             if step == 4 {
                 if st == .authorizedWhenInUse { step = 5 }
-                else if st == .authorizedAlways { app.loc.nudge(); step = 6 }
+                else if st == .authorizedAlways { app.loc.nudge(); step = 7 }
                 else if st == .denied || st == .restricted { step = 7 }
-            } else if step == 5 && st == .authorizedAlways { app.loc.nudge(); step = 6 }
+            } else if step == 5 && st == .authorizedAlways { app.loc.nudge(); step = 7 }
         }
         .animation(.easeOut(duration: 0.2), value: step)
     }

@@ -27,21 +27,6 @@ struct SettingsView: View {
                 } header: { Text("すれ違い") }
 
                 Section {
-                    ForEach(app.zones) { z in
-                        HStack { Image(systemName: "house").foregroundColor(Theme.mute); Text(z.label) }
-                    }
-                    .onDelete { app.zones.remove(atOffsets: $0) }
-                    Menu {
-                        ForEach(["自宅", "実家", "職場", "学校", "最寄り駅"], id: \.self) { l in
-                            Button("今いる所を「\(l)」にする") {
-                                note = app.addZoneHere(l) ? nil : "今の場所を取れなかった。少し待ってもう一度"
-                            }
-                        }
-                    } label: { Label("場所を足す", systemImage: "plus") }
-                    if let n = note { Text(n).font(.footnote).foregroundColor(Theme.heart) }
-                } header: { Text("記録しない場所") } footer: { Text("この近くではすれ違わない。場所は少しずらして、このiPhoneの中だけに保存する") }
-
-                Section {
                     Picker("まとめの通知", selection: $app.notifyHour) {
                         ForEach([7, 12, 18, 19, 20, 21, 22, 23], id: \.self) { h in Text("\(h)時").tag(h) }
                     }
