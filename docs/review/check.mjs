@@ -158,6 +158,36 @@ try {
   assert.equal(await top.locator('[data-do="like:2"].red').count(), 0);
   await swipe(265, 375, 60, 375);
   assert.equal(await top.locator('[data-do="like:3"].red').count(), 1);
+  // Both portrait scopes stay selectable, including before capture and after a retake.
+  const scope = page.locator('#screen [data-do="scope"]');
+  await go('face');
+  assert.equal(await scope.innerText(), 'みんな');
+  await click('scope');
+  assert.equal(await scope.innerText(), '友達だけ');
+  await click('scope');
+  await click('confirm');
+  assert.match(await page.locator('#modal').innerText(), /今日すれ違った人と友達/);
+  await click('publish');
+  await view('record');
+  assert.match(await page.locator('.recordTools').innerText(), /みんな/);
+  await click('camera');
+  await click('scope');
+  await click('flip');
+  await click('snap');
+  assert.equal(await scope.innerText(), '友達だけ');
+  await click('retake');
+  await click('snap');
+  assert.equal(await scope.innerText(), '友達だけ');
+  await click('confirm');
+  assert.match(await page.locator('#modal').innerText(), /友達だけに届きます/);
+  await click('publish');
+  assert.match(await page.locator('.recordTools').innerText(), /友達だけ/);
+  await click('slide:mine-0');
+  assert.match(await page.locator('.recordTools').innerText(), /みんな/);
+  await go('camera');
+  await click('flip');
+  await click('snap');
+  assert.equal(await scope.innerText(), 'みんな');
   await go('friendPost');
   await click('me');
   await click('home');
@@ -168,7 +198,7 @@ try {
   assert.equal(await page.locator('[data-do="watch:3"]').count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    'Tabs, edge/vertical/album swipes, 60 looks, compare, cancel, append, delete, per-photo reaction and visibility passed.',
+    'Tabs, edge/vertical/album swipes, 60 looks, compare, cancel, append, delete, per-photo reaction, portrait scope and visibility passed.',
   );
 } finally {
   await browser.close();

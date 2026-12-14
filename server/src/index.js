@@ -195,7 +195,7 @@ async function canReadPhoto(env, viewer, photo, now) {
   const reported = await env.DB.prepare("SELECT 1 FROM reports WHERE uid = ?1 AND post = ?2").bind(viewer, photo.id).first();
   if (reported) return false;
   if (rel.friends.has(photo.uid)) return true;
-  if (photo.scope !== "all" || photo.person) return false;
+  if (photo.scope !== "all") return false;
   return !!(await env.DB.prepare("SELECT 1 FROM enc WHERE a = ?1 AND b = ?2 AND day = ?3 AND first <= ?4")
     .bind(viewer, photo.uid, day, now).first());
 }
@@ -204,16 +204,16 @@ async function canReadPhoto(env, viewer, photo, now) {
 // 画像本体は含めない。並びは撮影順で同秒の追加には挿入順を使う。
 function groupDays(rows) {
   const days = new Map();
-  for (const { id, day, created, scope, person } of rows) {
+  for (const { id, day, created, scope } of rows) {
     const record = days.get(day) || { day, photos: [] };
     record.id = id;
-    record.photos.push({ id, created, scope: person ? "friends" : scope });
+    record.photos.push({ id, created, scope });
     days.set(day, record);
   }
   return [...days.values()];
 }
 
-const postFields = "id, uid, kind, created, scope, person, poll_a, poll_b";
+const postFields = "id, uid, kind, created, scope, poll_a, poll_b";
 async function home(env, me, nodelay, albums) {
   const now = Math.floor(Date.now() / 1000), today = dayOf(now);
   const rel = await relation(env, me);
@@ -263,7 +263,7 @@ async function home(env, me, nodelay, albums) {
     const { results } = await env.DB.prepare(`SELECT post, choice, count(*) AS n FROM votes WHERE post IN (${ids.map((_, i) => `?${i + 1}`).join(",")}) GROUP BY post, choice`).bind(...ids).all();
     for (const r of results) { const v = pollRes.get(r.post) || [0, 0]; v[r.choice] = r.n; pollRes.set(r.post, v); }
   }
-  const canSee = (p, friend) => !rep.has(p.id) && (friend || (p.scope === "all" && !p.person));
+  const canSee = (p, friend) => !rep.has(p.id) && (friend || p.scope === "all");
   const decorate = (p, friend) => {
     const pr = prof.get(p.uid) || {};
     const v = pollRes.get(p.id);
@@ -325,13 +325,13 @@ async function me(env, prof, albums) {
     env.DB.prepare(`SELECT count(DISTINCT b) AS n, count(*) AS rows FROM enc WHERE a = ?1`).bind(uid),
     env.DB.prepare(`SELECT count(DISTINCT b) AS n FROM enc WHERE a = ?1 AND day = ?2`).bind(uid, today),
     env.DB.prepare(`SELECT p.pref AS pref, count(DISTINCT e.b) AS n FROM enc e JOIN profiles p ON p.uid = e.b WHERE e.a = ?1 AND p.pref != '' GROUP BY p.pref ORDER BY n DESC`).bind(uid),
-    env.DB.prepare(`SELECT id, day, created, scope, person FROM posts WHERE uid = ?1 AND kind IN (${kinds}) AND deleted = 0 AND hidden = 0 AND day >= ?2 ORDER BY day, created, rowid`).bind(uid, dayOf(now - 30 * DAY)),
+    env.DB.prepare(`SELECT id, day, created, scope FROM posts WHERE uid = ?1 AND kind IN (${kinds}) AND deleted = 0 AND hidden = 0 AND day >= ?2 ORDER BY day, created, rowid`).bind(uid, dayOf(now - 30 * DAY)),
     env.DB.prepare(`SELECT id, created, poll_a, poll_b FROM posts WHERE ${albums ? 0 : 1} AND uid = ?1 AND kind = 'story' AND deleted = 0 AND created > ?2 ORDER BY created DESC`).bind(uid, now - DAY),
     env.DB.prepare(`SELECT f.a, f.b, f.status, p.name, p.handle, p.iconv, p.uid FROM friends f JOIN profiles p ON p.uid = (CASE WHEN f.a = ?1 THEN f.b ELSE f.a END) WHERE f.a = ?1 OR f.b = ?1`).bind(uid),
     env.DB.prepare(`SELECT count(*) AS n FROM likes l JOIN posts p ON p.id = l.post WHERE l.owner = ?1 AND p.day = ?2`).bind(uid, today),
     env.DB.prepare(`SELECT id, created, scope FROM posts WHERE uid = ?1 AND kind IN (${kinds}) AND day = ?2 AND deleted = 0 AND hidden = 0 ORDER BY created DESC, rowid DESC LIMIT 1`).bind(uid, today),
     // 本人用。プロフィールのカレンダーの期間や他の人のフィードは変えない。
-    env.DB.prepare(`SELECT id, day, created, scope, person FROM posts WHERE uid = ?1 AND kind IN (${kinds}) AND deleted = 0 AND hidden = 0
+    env.DB.prepare(`SELECT id, day, created, scope FROM posts WHERE uid = ?1 AND kind IN (${kinds}) AND deleted = 0 AND hidden = 0
                     AND day IN (?2, ?3, ?4, ?5) ORDER BY day DESC, created, rowid`).bind(uid, dayOf(now - DAY), dayOf(now - 7 * DAY), monthAgo, yearAgo),
     env.DB.prepare(`SELECT 1 FROM posts WHERE uid = ?1 AND day = ?2 AND kind IN (${kinds}) AND deleted = 0 AND hidden = 0 LIMIT 1`).bind(uid, anniversary),
   ]);
@@ -415,7 +415,7 @@ export default {
           return p ? invitePage(p.handle, p.name) : new Response("見つからない", { status: 404 });
         }
         if ((m = path.match(/^\/v1\/img\/([0-9a-f]{32})$/))) {
-          const p = await env.DB.prepare(`SELECT id, kind, uid, day, scope, person, hidden, deleted FROM posts WHERE id = ?1 AND deleted = 0 AND hidden = 0`).bind(m[1]).first();
+          const p = await env.DB.prepare(`SELECT id, kind, uid, day, scope, hidden, deleted FROM posts WHERE id = ?1 AND deleted = 0 AND hidden = 0`).bind(m[1]).first();
           if (!p) return bad("photo", 404);
           if (p.kind === "album" || (p.kind === "today" && (p.day !== dayOf(now) || req.headers.has("X-Walkshake-User")))) {
             const viewer = await auth(env, req.headers.get("X-Walkshake-User"), req.headers.get("Authorization")?.replace(/^Bearer /, ""));
@@ -570,7 +570,7 @@ export default {
       if (!prof) return bad("auth", 401);
 
       if (["/v1/like", "/v1/react", "/v1/comment", "/v1/vote"].includes(path)) {
-        const photo = await env.DB.prepare("SELECT id, kind, uid, day, scope, person, hidden, deleted FROM posts WHERE id = ?1").bind(String(body.post)).first();
+        const photo = await env.DB.prepare("SELECT id, kind, uid, day, scope, hidden, deleted FROM posts WHERE id = ?1").bind(String(body.post)).first();
         if (!photo || photo.deleted || photo.hidden || (photo.kind !== "story" && !(await canReadPhoto(env, uid, photo, now)))) return bad("post", 404);
       }
       switch (path) {
@@ -609,6 +609,8 @@ export default {
           const album = path === "/v1/album/photo";
           const kind = album ? "album" : body.kind === "story" ? "story" : "today";
           if (album && !/^[a-f0-9-]{36}$/i.test(body.shotID || "")) return bad("shotID");
+          // 人物の検出結果は公開範囲に影響しない。アルバムには写真ごとに選んだ範囲を保存する。
+          if (album && !["all", "friends"].includes(body.scope)) return bad("scope");
           const img = String(body.img || "");
           if (img.length < 100 || img.length > 1500000) return bad("img");
           const day = dayOf(now);
@@ -630,7 +632,7 @@ export default {
             return old ? json({ ok: true, id, day: old.day }) : bad("day_changed", 409);
           }
           await env.DB.prepare(`INSERT INTO posts (id, uid, kind, day, created, scope, person, img, poll_a, poll_b) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(id) DO NOTHING`)
-            .bind(id, uid, kind, day, now, body.person || body.scope === "friends" ? "friends" : "all", body.person ? 1 : 0, img, pa, pb).run();
+            .bind(id, uid, kind, day, now, body.scope === "friends" ? "friends" : "all", body.person ? 1 : 0, img, pa, pb).run();
           return json({ ok: true, id, day });
         }
         case "/v1/post/delete": {

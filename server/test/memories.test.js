@@ -104,7 +104,7 @@ test("すれ違う前と後の写真をまとめ、写真別の公開範囲・�
   meet("2026-12-15");
   at("2026-12-15T19:00:00");
   const limited = await add({scope:"friends"});
-  const face = await add({person:true});
+  const face = await add({person:true,scope:"friends"});
   const shot = {shotID:crypto.randomUUID(),poll:{a:"朝",b:"夜"}};
   const last = await add(shot);
   assert.equal((await add(shot)).id,last.id);
@@ -207,4 +207,37 @@ test("1年前の記録のお知らせは日本時間の次の朝9時半が対象
   assert.deepEqual((await call(pal,"home")).feed,[]);
   at("2027-12-15T09:30:00");
   assert.equal((await call(uid,"me")).reminderDay,null);
+});
+
+test("人物の有無によらず選んだ公開範囲を一覧・画像・反応・自分の記録に反映する", async t => {
+  const { at, meet, call, photo, add } = album(t);
+  at("2026-12-15T07:00:00");
+  const shotID = crypto.randomUUID();
+  const all = await add({ person: true, scope: "all" });
+  const limited = await add({ person: true, scope: "friends", shotID });
+  assert.equal(all.status, 200);
+  assert.equal(limited.status, 200);
+  assert.equal((await add({ person: true, scope: "unknown" })).error, "scope");
+  assert.equal((await photo(guest, all.id)).status, 404);
+  assert.deepEqual((await call(guest, "home")).feed, []);
+  at("2026-12-15T09:00:00");
+  meet("2026-12-15");
+  const later = await add({ person: true, scope: "all" });
+  // 同じ撮影の再送で、すでに友達限定の写真が別の範囲で公開されることはない。
+  assert.equal((await add({ person: true, scope: "all", shotID })).id, limited.id);
+  const mine = await call(uid, "me");
+  assert.deepEqual(mine.calendar[0].photos.map(p => p.scope), ["all", "friends", "all"]);
+  assert.equal(mine.todayPost.scope, "all");
+  assert.deepEqual((await call(guest, "home")).feed.map(p => p.id), [all.id, later.id]);
+  assert.deepEqual((await call(pal, "home")).feed.map(p => p.id), [all.id, limited.id, later.id]);
+  assert.equal((await photo(null, all.id)).status, 404);
+  assert.equal((await photo(guest, all.id)).status, 200);
+  assert.equal((await photo(guest, limited.id)).status, 404);
+  assert.equal((await photo(pal, limited.id)).status, 200);
+  assert.equal((await call(guest, "like", { post: all.id, on: true })).status, 200);
+  assert.equal((await call(guest, "like", { post: limited.id, on: true })).status, 404);
+  at("2026-12-16T00:00:00");
+  assert.equal((await photo(guest, later.id)).status, 404);
+  assert.equal((await photo(pal, limited.id)).status, 404);
+  assert.deepEqual((await call(uid, "me")).memories[0].photos.map(p => p.scope), ["all", "friends", "all"]);
 });

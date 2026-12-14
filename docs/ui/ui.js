@@ -91,7 +91,7 @@ const groups = [
       [
         'face',
         '人物の写り込み',
-        '人物検出時の例。公開先は友達だけで開始し、すれ違った人には見せません。',
+        '人物が写った写真も、右上で「みんな」と「友達だけ」を切り替えられます。',
         'review,textWarn',
       ],
       [
@@ -749,7 +749,7 @@ function camera(review = false) {
   const person = state.picture === 'smile',
     n = state.mine.length;
   const sticker = person
-    ? '人が写っています。すれ違った人には表示されません。'
+    ? '人が写っています。公開範囲は右上で選べます。'
     : state.warning
       ? '名札や住所などの文字を確認してください。'
       : '';
@@ -1234,7 +1234,7 @@ function safety(k) {
     report ? '通報の理由' : 'ブロックしますか？',
     report
       ? '<select class="field" aria-label="通報理由">' +
-          ['人が写っている', 'いやがらせ', '不快', '連絡先', '出会いの誘い', 'なりすまし', 'その他']
+          ['写真の無断投稿', 'いやがらせ', '不快', '連絡先', '出会いの誘い', 'なりすまし', 'その他']
             .map((x) => '<option>' + x + '</option>')
             .join('') +
           '</select><p class="hint">写真とすれ違った日時を保存し、相手をブロックします。相手には通知されません。</p>' +
@@ -1326,7 +1326,6 @@ function jump(k) {
   if (k === 'poll') state.picture = 'coffee';
   if (k === 'home') state.positions[0] = 2;
   if (k === 'face') {
-    state.scope = true;
     state.picture = 'smile';
   }
   if (k === 'textWarn') {
@@ -1379,7 +1378,7 @@ function publish() {
   state.edits ??= {};
   state.edits[shot] = { src: state.picture, edit: state.edit };
   state.meta[shot] = {
-    limited: state.scope || state.picture === 'smile',
+    limited: state.scope,
     poll: state.addPoll ? state.poll.slice() : null,
   };
   state.mine.push(shot);
@@ -1405,7 +1404,7 @@ function friendAction(a, i) {
       '<p class="hint">' +
       (remove
         ? '相手には通知されません。'
-        : '友達になると、お互いの毎日の投稿や顔の写った写真が見えるようになります。') +
+        : 'すれ違わない日も、お互いの「今日の記録」が届きます。「友達だけ」の写真も含まれます。') +
       '</p>' +
       btn(
         (remove ? 'unfriend:' : accept ? 'approve:' : 'apply:') + i,
@@ -1552,7 +1551,6 @@ function act(raw) {
       s.edit = defaults();
       return show('camera', false);
     case 'snap':
-      if (s.picture === 'smile') s.scope = true;
       return show('review', false);
     case 'sample':
       s.picture = s.picture === 'tail' ? 'coffee' : 'tail';
@@ -1561,7 +1559,6 @@ function act(raw) {
       s.picture = s.picture === 'smile' ? 'tail' : 'smile';
       return show(activeView, false);
     case 'scope':
-      if (s.picture === 'smile' && s.scope) return toast('人物の写った写真は友達だけです');
       s.scope = !s.scope;
       return show(activeView, false);
     case 'poll':

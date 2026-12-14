@@ -186,8 +186,8 @@ struct PostMenuSheet: View {
     let postID: String?
     var onDone: () -> Void = {}
     @State private var step = 0   // 0 メニュー / 1 ブロック / 2 通報
-    @State private var reason = "人が写っている"
-    private let reasons = ["人が写っている", "いやがらせ", "不快", "連絡先", "出会いの誘い", "なりすまし", "その他"]
+    @State private var reason = "写真の無断投稿"
+    private let reasons = ["写真の無断投稿", "いやがらせ", "不快", "連絡先", "出会いの誘い", "なりすまし", "その他"]
 
     var body: some View {
         Group {

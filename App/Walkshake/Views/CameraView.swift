@@ -183,10 +183,10 @@ struct CameraView: View {
                 .padding(13)
                 Spacer(minLength: 0)
                 if raw != nil {
-                    if person {
-                        sticker("人が写っています。すれ違った人には表示されません。")
-                    } else if hasText {
+                    if hasText {
                         sticker("名札や住所などの文字を確認してください。")
+                    } else if person {
+                        sticker("人が写っています。公開範囲は右上で選べます。")
                     }
                 }
             }
@@ -205,7 +205,6 @@ struct CameraView: View {
     /// .scope：公開範囲（みんな／友達だけ）
     private var scopeButton: some View {
         Button {
-            if person && friendsOnly { toast("人物の写った写真は友達だけです"); return }
             friendsOnly.toggle()
         } label: {
             HStack(spacing: 0) {
@@ -382,7 +381,6 @@ struct CameraView: View {
                 // 撮り直した後に古い写真の結果が来ても使わない
                 guard shotID == id else { return }
                 person = r.person; hasText = r.text
-                if r.person { friendsOnly = true }   // 人物が写った写真は友達だけ
                 checking = false
             }
         }
@@ -393,7 +391,7 @@ struct CameraView: View {
         posting = true
         let adding = !existing.isEmpty
         let e = await app.upload(image: img, shotID: shotID, day: targetDay,
-                                 scope: friendsOnly || person ? "friends" : "all", person: person, poll: poll)
+                                 scope: friendsOnly ? "friends" : "all", person: person, poll: poll)
         posting = false
         confirm = false
         if let e {
