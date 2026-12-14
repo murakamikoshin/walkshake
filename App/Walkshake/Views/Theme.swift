@@ -17,8 +17,12 @@ enum Theme {
 struct Logo: View {
     var size: CGFloat = 24
     var body: some View {
-        (Text("walkshake").foregroundColor(Theme.ink) + Text(".").foregroundColor(Theme.acc))
-            .font(.system(size: size, weight: .black, design: .rounded))
+        Image("WalkshakeWordmark")
+            .renderingMode(.original)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size * 4.86, height: size * 0.84)
+            .accessibilityLabel("Walkshake")
     }
 }
 

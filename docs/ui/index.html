@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0a">
+<title>Walkshake ｜ 画面構成案</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <aside id="directory" aria-label="画面一覧">
+    <div class="railhead"><img width="146" src="brand/walkshake-ink.svg" alt="walkshake."><button data-do="catalog" class="mobile">閉じる</button></div>
+    <div class="railsub">iOS　／　画面構成案</div>
+    <nav id="links"></nav>
+    <button data-do="reset" class="reset">デモを最初に戻す</button>
+  </aside>
+  <div class="mobile bar"><button data-do="catalog">☰　画面一覧</button><b id="now"></b><button data-do="reset">リセット</button></div>
+  <section id="stage" aria-label="iPhone プレビュー">
+    <div id="phone">
+      <div class="status"><b>18:24</b><i></i><svg width="64" height="14" viewBox="0 0 64 14" fill="currentColor">
+      <path d="M1 12V9H4V12ZM5 12V7H8V12ZM9 12V4H12V12ZM13 12V2H16V12Z M20 5 Q28 -2 36 5 L34 7 Q28 2 22 7Z M23 8Q28 3 33 8L31 10Q28 7 25 10Z M26 11Q28 9 30 11L28 13Z"/>
+      <rect x="40" y="2" width="21" height="10" rx="3" opacity=".6" fill="none" stroke="currentColor"/><rect x="42" y="4" width="16" height="6" rx="1.5"/><rect x="62.5" y="5" width="1.5" height="4" rx=".75"/></svg></div>
+      <div id="screen"></div><div id="flash" role="status"></div>
+    </div>
+  </section>
+  <aside id="guide"><small id="num"></small><h1 id="title"></h1><p id="note"></p><nav id="related"></nav><footer>操作できるデザイン案<br>写真・人物・数値はサンプルです。<br>通信や実際の投稿は行いません。</footer></aside>
+</main>
+<script src="ui.js"></script>
+</body>
+</html>

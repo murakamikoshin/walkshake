@@ -27,8 +27,10 @@ struct OnboardingView: View {
             switch step {
             case 0:
                 Spacer()
-                Image("LaunchLogo").resizable().scaledToFit().frame(width: 110)
-                Text("歩くだけで、\nすれ違った人が\nたまっていく。").font(.system(size: 32, weight: .bold)).lineSpacing(4).padding(.top, 24)
+                Logo(size: 48)
+                Text("すれ違いから、はじまるSNS。")
+                    .font(.system(size: 19, weight: .semibold))
+                    .padding(.top, 20)
                 Spacer()
                 LoginButtons { r, suggested in
                     switch r {
