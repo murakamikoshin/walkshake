@@ -196,6 +196,8 @@ async function canReadPhoto(env, viewer, photo, now) {
   if (reported) return false;
   if (rel.friends.has(photo.uid)) return true;
   if (photo.scope !== "all") return false;
+  // 旧版の今日の1枚は「人が写っていたら友達だけ」で投稿されたので、その範囲を変えない
+  if (photo.kind === "today" && photo.person) return false;
   return !!(await env.DB.prepare("SELECT 1 FROM enc WHERE a = ?1 AND b = ?2 AND day = ?3 AND first <= ?4")
     .bind(viewer, photo.uid, day, now).first());
 }
@@ -213,7 +215,7 @@ function groupDays(rows) {
   return [...days.values()];
 }
 
-const postFields = "id, uid, kind, created, scope, poll_a, poll_b";
+const postFields = "id, uid, kind, created, scope, person, poll_a, poll_b";
 async function home(env, me, nodelay, albums) {
   const now = Math.floor(Date.now() / 1000), today = dayOf(now);
   const rel = await relation(env, me);
@@ -263,7 +265,7 @@ async function home(env, me, nodelay, albums) {
     const { results } = await env.DB.prepare(`SELECT post, choice, count(*) AS n FROM votes WHERE post IN (${ids.map((_, i) => `?${i + 1}`).join(",")}) GROUP BY post, choice`).bind(...ids).all();
     for (const r of results) { const v = pollRes.get(r.post) || [0, 0]; v[r.choice] = r.n; pollRes.set(r.post, v); }
   }
-  const canSee = (p, friend) => !rep.has(p.id) && (friend || p.scope === "all");
+  const canSee = (p, friend) => !rep.has(p.id) && (friend || (p.scope === "all" && !(p.kind === "today" && p.person)));
   const decorate = (p, friend) => {
     const pr = prof.get(p.uid) || {};
     const v = pollRes.get(p.id);
@@ -415,7 +417,7 @@ export default {
           return p ? invitePage(p.handle, p.name) : new Response("見つからない", { status: 404 });
         }
         if ((m = path.match(/^\/v1\/img\/([0-9a-f]{32})$/))) {
-          const p = await env.DB.prepare(`SELECT id, kind, uid, day, scope, hidden, deleted FROM posts WHERE id = ?1 AND deleted = 0 AND hidden = 0`).bind(m[1]).first();
+          const p = await env.DB.prepare(`SELECT id, kind, uid, day, scope, person, hidden, deleted FROM posts WHERE id = ?1 AND deleted = 0 AND hidden = 0`).bind(m[1]).first();
           if (!p) return bad("photo", 404);
           if (p.kind === "album" || (p.kind === "today" && (p.day !== dayOf(now) || req.headers.has("X-Walkshake-User")))) {
             const viewer = await auth(env, req.headers.get("X-Walkshake-User"), req.headers.get("Authorization")?.replace(/^Bearer /, ""));
@@ -570,7 +572,7 @@ export default {
       if (!prof) return bad("auth", 401);
 
       if (["/v1/like", "/v1/react", "/v1/comment", "/v1/vote"].includes(path)) {
-        const photo = await env.DB.prepare("SELECT id, kind, uid, day, scope, hidden, deleted FROM posts WHERE id = ?1").bind(String(body.post)).first();
+        const photo = await env.DB.prepare("SELECT id, kind, uid, day, scope, person, hidden, deleted FROM posts WHERE id = ?1").bind(String(body.post)).first();
         if (!photo || photo.deleted || photo.hidden || (photo.kind !== "story" && !(await canReadPhoto(env, uid, photo, now)))) return bad("post", 404);
       }
       switch (path) {
