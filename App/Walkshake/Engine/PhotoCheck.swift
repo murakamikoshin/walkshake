@@ -90,5 +90,18 @@ extension UIImage {
         }
     }
 
+    /// 画面に見えていた範囲に合わせて切り出す。visible は写真の幅のうち見えていた割合（0〜1）
+    func cropped(aspect: CGFloat, visible: CGFloat, width: CGFloat) -> UIImage {
+        var w = size.width * min(1, max(0.1, visible)), h = w / aspect
+        if h > size.height { h = size.height; w = h * aspect }
+        let crop = CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+        let outW = min(width, w), outH = outW / aspect
+        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: outW, height: outH), format: fmt).image { _ in
+            let k = outW / w
+            self.draw(in: CGRect(x: -crop.minX * k, y: -crop.minY * k, width: size.width * k, height: size.height * k))
+        }
+    }
+
     func jpegBase64(_ q: CGFloat = 0.72) -> String? { jpegData(compressionQuality: q)?.base64EncodedString() }
 }

@@ -1,210 +1,262 @@
 import SwiftUI
 import UIKit
 
-/// すれ違いを見る：横並びを押した人から1人ずつ。その人の写真だけ（ストーリーがなければ今日の1枚）。
-/// バーはその人の分だけ、「1 / 33」で何人目か。タップで次・前、長押しで止まる。5人ごとに広告
+/// 03 ストーリー：角丸20の写真・上に進み具合・アイコンと名前と時間・「1 / 6」・閉じる。
+/// 左32%で前、右で次、長押しで止まる。下は友達なら「コメントする」、いいね・リアクション・…。自分のは削除
 struct StoryViewer: View {
     @EnvironmentObject var app: AppModel
+    @EnvironmentObject var nav: Nav
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let people: [Person]
-    let start: Int
+    let start: StoryStart
 
-    enum Page: Equatable { case person(Int), ad }
+    enum Page: Equatable { case person(String), ad }
     @State private var pages: [Page] = []
     @State private var page = 0
-    @State private var photo = 0
+    @State private var item = 0
     @State private var progress: Double = 0
-    @State private var paused = false
-    @State private var showReact = false
-    @State private var commenting = false
-    @State private var comment = ""
-    @State private var commentNote: String?
+    @State private var held = false
+    @State private var sheetOpen = false
+    @State private var menu = false
+    @State private var react = false
+    @State private var comment = false
+    @State private var deleting = false
     @State private var burst = false
-    @FocusState private var commentFocus: Bool
 
-    private let perPhoto: Double = 5
+    private let perItem: Double = 5
     private let timer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
 
+    /// 友達を先に（ホームの横並びと同じ順）
+    private var order: [Person] { (app.home?.people ?? []).sorted { ($0.friend ? 1 : 0) > ($1.friend ? 1 : 0) } }
+
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if pages.indices.contains(page) {
+        VStack(spacing: 0) {
+            if start.own { ownPage } else if pages.indices.contains(page) {
                 switch pages[page] {
                 case .ad: adPage
-                case .person(let i): personPage(live(people[i]))
+                case .person(let uid): if let p = order.first(where: { $0.uid == uid }) { personPage(p) } else { Color.clear }
                 }
             }
         }
+        .background(Color.black.ignoresSafeArea())
         .foregroundColor(.white)
-        .onAppear {
-            var out: [Page] = []
-            var shown = 0
-            for i in start..<people.count {
-                // 5人ごとに広告（最初の1人の前と、再会の直後には出さない。4人以下の日は出さない）
-                if shown > 0 && shown % 5 == 0 && people.count > 4 && people[i - 1].times < 2 { out.append(.ad) }
-                out.append(.person(i)); shown += 1
-            }
-            pages = out
-            markSeen()
-        }
+        .onAppear(perform: setup)
         .onReceive(timer) { _ in
-            guard !paused, !reduceMotion, !commentFocus, !showReact else { return }
-            progress += 0.05 / perPhoto
+            guard !held, !reduceMotion, !menu, !react, !comment, !deleting else { return }
+            progress += 0.05 / perItem
             if progress >= 1 { next() }
         }
-        .statusBarHidden()
+    }
+
+    private func setup() {
+        guard !start.own else { return }
+        let list = order
+        let from = list.firstIndex { $0.uid == start.uid } ?? 0
+        var out: [Page] = []
+        for (n, p) in list[from...].enumerated() {
+            // 5人ごとに広告（4人以下の日・最初の1人の前・再会の直後には出さない）
+            if n > 0 && n % 5 == 0 && list.count > 4 && list[from + n - 1].times < 2 { out.append(.ad) }
+            out.append(.person(p.uid))
+        }
+        pages = out
+        markSeen()
     }
 
     // MARK: - 1人分
 
-    /// ♡などを押したあとも最新の状態で出す
-    private func live(_ p: Person) -> Person { app.home?.people.first { $0.uid == p.uid } ?? p }
+    /// ストーリー。なければその人の今日の1枚
+    private func items(_ p: Person) -> [Post] {
+        let s = p.stories.filter { $0.kind == "story" }
+        if !s.isEmpty { return s }
+        if let t = app.home?.feed.first(where: { $0.uid == p.uid }) { return [t] }
+        return []
+    }
 
-    /// ストーリーだけを出す（今日の1枚は下の投稿の所だけ。ストーリーがない人はカードだけ）
-    private func items(_ p: Person) -> [Post] { p.stories.filter { $0.kind == "story" } }
-
-    @ViewBuilder
     private func personPage(_ p: Person) -> some View {
         let list = items(p)
-        let cur: Post? = list.indices.contains(photo) ? list[photo] : nil
-        VStack(spacing: 0) {
-            // バー（その人の分だけ）
-            HStack(spacing: 4) {
-                ForEach(0..<max(1, list.count), id: \.self) { i in
-                    GeometryReader { g in
-                        Capsule().fill(Color.white.opacity(0.3))
-                            .overlay(alignment: .leading) {
-                                Capsule().fill(Color.white).frame(width: g.size.width * (i < photo ? 1 : (i == photo ? progress : 0)))
-                            }
-                    }
-                    .frame(height: 3)
-                }
-            }
-            .padding(.horizontal, 10).padding(.top, 8)
-
-            HStack(spacing: 10) {
-                Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 34, friend: p.friend)
+        let cur: Post? = list.indices.contains(item) ? list[item] : nil
+        let n = (order.firstIndex { $0.uid == p.uid } ?? 0) + 1
+        return VStack(spacing: 0) {
+            storyBox(count: max(1, list.count), image: {
+                if let c = cur { PostImage(id: c.id, aspect: nil) } else { Color(hex: 0x111111) }
+            }, header: {
+                Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 36)
                 Text(p.name).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                TimesChip(times: p.times)
-                if let c = cur { Text(c.date.ago).font(.system(size: 13)).foregroundColor(.white.opacity(0.7)) }
-                Spacer()
-                Text("\(personNumber) / \(people.count - start)").font(.system(size: 12, weight: .bold)).foregroundColor(.white.opacity(0.7))
-                PostMenu(uid: p.uid, name: p.name, postID: cur?.id) { dismiss() }
-                Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 18, weight: .bold)).frame(width: 44, height: 44) }
-                    .accessibilityLabel("閉じる")
-            }
-            .padding(.leading, 12).padding(.top, 6)
+                if let c = cur { Text(c.date.ago).font(.system(size: 13)).foregroundColor(Color(hex: 0xEEEEEE)) }
+                Spacer(minLength: 0)
+                Text("\(n) / \(order.count)").font(.system(size: 15, weight: .semibold))
+            }, overlay: {
+                if let c = cur, let poll = c.poll { pollCard(c, poll) }
+            })
+            .overlay { Burst(on: $burst) }
 
-            Spacer(minLength: 0)
-            ZStack(alignment: .bottom) {
-                if let c = cur {
-                    PostImage(id: c.id, corner: 14, aspect: c.kind == "story" ? 9.0 / 16.0 : 4.0 / 5.0)
-                        .overlay {
-                            Image(systemName: "heart.fill").font(.system(size: 96)).foregroundColor(.white)
-                                .shadow(radius: 12).scaleEffect(burst ? 1 : 0.4).opacity(burst ? 0.95 : 0)
-                        }
-                } else {
-                    VStack(spacing: 14) {
-                        Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 120, friend: p.friend)
-                        Text(p.name).font(.system(size: 22, weight: .semibold))
-                        TimesChip(times: p.times)
-                    }
-                    .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-                }
-                // 左右タップで前・次、長押しで止める、ダブルタップで♡
-                HStack(spacing: 0) {
-                    Color.clear.contentShape(Rectangle()).onTapGesture { prev() }
-                    Color.clear.contentShape(Rectangle())
-                        .onTapGesture(count: 2) { if let c = cur { like(c) } }
-                        .onTapGesture { next() }
-                }
-                .onLongPressGesture(minimumDuration: 0.25, maximumDistance: 30, pressing: { paused = $0 }, perform: {})
-                // 投票は写真の上に重ねる（インスタと同じ）
-                if let c = cur, let poll = c.poll { pollView(c, poll).padding(.bottom, 24) }
-            }
-            .padding(.horizontal, 6)
-            Spacer(minLength: 0)
-
-            if let c = cur { actions(c, p) }
-        }
-        .sheet(isPresented: $showReact) {
-            if let c = cur {
-                ReactionBar(current: c.reaction) { e in app.react(c, e); showReact = false; haptic() }
-                    .presentationDetents([.height(110)]).presentationBackground(Theme.bg)
-            }
-        }
-    }
-
-    private var personNumber: Int {
-        guard pages.indices.contains(page), case .person(let i) = pages[page] else { return 0 }
-        return i - start + 1
-    }
-
-    private func pollView(_ c: Post, _ poll: Poll) -> some View {
-        HStack(spacing: 10) {
-            ForEach(0..<2, id: \.self) { k in
-                let label = k == 0 ? poll.a : poll.b
-                Button {
-                    guard c.vote < 0 else { return }
-                    Task { await app.vote(c, k) }
-                    haptic()
-                } label: {
-                    ZStack(alignment: .leading) {
-                        if let pct = c.pollPct {
-                            GeometryReader { g in Rectangle().fill(Color.white.opacity(c.vote == k ? 0.35 : 0.18)).frame(width: g.size.width * CGFloat(pct[k]) / 100) }
-                        }
-                        HStack {
-                            Text(label).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                            Spacer()
-                            if let pct = c.pollPct { Text("\(pct[k])%").font(.system(size: 15, weight: .semibold)) }
-                        }
-                        .padding(.horizontal, 14)
-                    }
-                    .frame(height: 48).background(Color.black.opacity(0.55)).clipShape(RoundedRectangle(cornerRadius: 14))
-                }
-                .disabled(c.vote >= 0)
-            }
-        }
-        .padding(.horizontal, 16)
-    }
-
-    private func actions(_ c: Post, _ p: Person) -> some View {
-        VStack(spacing: 6) {
-            if let n = commentNote { Text(n).font(.system(size: 13, weight: .bold)).foregroundColor(n == "送った" ? .white : Theme.heart) }
-            HStack(spacing: 8) {
-                if c.canComment {
-                    // 友達だけ：コメント欄（上げた本人にだけ届く）
-                    TextField("", text: $comment, prompt: Text("\(p.name)にコメント").foregroundColor(.white.opacity(0.5)))
-                        .focused($commentFocus).submitLabel(.send).onSubmit { send(c) }
-                        .padding(.horizontal, 16).frame(height: 46)
-                        .overlay(Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1))
+            HStack(spacing: 0) {
+                if p.friend, let c = cur {
+                    Btn(kind: .outline, action: { comment = true }) { Text("コメントする") }.frame(width: 205)
+                    Spacer(minLength: 0)
+                    likeButton(c); reactButton(c)
+                    IconButton(name: "dots", label: "その他") { menu = true }
+                        .sheet(isPresented: $comment) { CommentSheet(post: c) }
+                } else if let c = cur {
+                    Small("すれ違った人")
+                    Spacer(minLength: 0)
+                    likeButton(c); reactButton(c)
+                    IconButton(name: "dots", label: "その他") { menu = true }
                 } else {
                     Spacer()
+                    IconButton(name: "dots", label: "その他") { menu = true }
                 }
-                Button { like(c) } label: {
-                    Image(systemName: c.liked ? "heart.fill" : "heart").font(.system(size: 26, weight: .semibold))
-                        .foregroundColor(c.liked ? Theme.heart : .white).frame(width: 46, height: 46)
-                }
-                .accessibilityLabel("\(p.name)の投稿にいいね")
-                Button { showReact = true } label: {
-                    Group {
-                        if let r = c.reaction { Text(r).font(.system(size: 26)) }
-                        else { Image(systemName: "face.smiling").font(.system(size: 26, weight: .semibold)) }
-                    }
-                    .frame(width: 46, height: 46)
-                }
-                .accessibilityLabel("\(p.name)の投稿にリアクション")
             }
-            .padding(.horizontal, 12).padding(.bottom, 8)
+            .padding(.horizontal, 12).padding(.top, 9).padding(.bottom, 12)
+            .sheet(isPresented: $menu) { PostMenuSheet(uid: p.uid, name: p.name, postID: cur?.id) { dismiss() } }
+            .sheet(isPresented: $react) { if let c = cur { ReactionSheet(current: c.reaction) { e in app.react(c, e); haptic() } } }
         }
+    }
+
+    // MARK: - 自分のストーリー（自分タブから）
+
+    private var ownPage: some View {
+        let list = app.me?.stories ?? []
+        let cur = list.indices.contains(item) ? list[item] : nil
+        return VStack(spacing: 0) {
+            storyBox(count: max(1, list.count), image: {
+                if let c = cur { PostImage(id: c.id, aspect: nil) } else { Color(hex: 0x111111) }
+            }, header: {
+                Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 36)
+                Text("あなた").font(.system(size: 15, weight: .bold))
+                if let c = cur { Text(Date(timeIntervalSince1970: c.created).ago).font(.system(size: 13)).foregroundColor(Color(hex: 0xEEEEEE)) }
+                Spacer(minLength: 0)
+            }, overlay: {
+                if let c = cur, let poll = c.poll {
+                    VStack(spacing: 6) {
+                        ForEach([poll.a, poll.b], id: \.self) { s in
+                            Text(s).font(.system(size: 16, weight: .semibold)).foregroundColor(Color(hex: 0x161616))
+                                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(.horizontal, 16)
+                                .background(RoundedRectangle(cornerRadius: 9).fill(Theme.pollOption))
+                        }
+                    }
+                    .padding(12).background(RoundedRectangle(cornerRadius: 18).fill(Color.white))
+                    .frame(maxWidth: .infinity).padding(.horizontal, 44).padding(.bottom, 80)
+                }
+            })
+            HStack {
+                Btn("ストーリーを削除", kind: .minor) { deleting = true }
+            }
+            .padding(.horizontal, 12).padding(.top, 9).padding(.bottom, 12)
+        }
+        .sheet(isPresented: $deleting) {
+            SheetBox(title: "ストーリーを削除しますか？") {
+                Btn("削除する", kind: .sheetMinorRed) {
+                    if let c = cur { app.deletePost(c.id) }
+                    deleting = false; dismiss()
+                }
+                .padding(.top, 10)
+            }
+            .fitSheet()
+        }
+    }
+
+    // MARK: - 共通の枠（.story）
+
+    private func storyBox<I: View, H: View, O: View>(count: Int, @ViewBuilder image: () -> I, @ViewBuilder header: () -> H, @ViewBuilder overlay: () -> O) -> some View {
+        ZStack(alignment: .top) {
+            image()
+            LinearGradient(stops: [.init(color: .black.opacity(0.67), location: 0), .init(color: .clear, location: 0.28), .init(color: .clear, location: 0.66), .init(color: .black.opacity(0.6), location: 1)], startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+            // 左32%で前へ・右で次へ・長押しで一時停止・ダブルタップでいいね
+            HStack(spacing: 0) {
+                Color.clear.contentShape(Rectangle()).frame(width: UIScreen.main.bounds.width * 0.32).onTapGesture { prev() }
+                Color.clear.contentShape(Rectangle())
+                    .onTapGesture(count: 2) { doubleLike() }
+                    .onTapGesture { next() }
+            }
+            .padding(.top, 80)
+            .onLongPressGesture(minimumDuration: 0.3, maximumDistance: 40, pressing: { held = $0 }, perform: {})
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    ForEach(0..<count, id: \.self) { i in
+                        GeometryReader { g in
+                            Capsule().fill(Color.white.opacity(0.33))
+                                .overlay(alignment: .leading) {
+                                    Capsule().fill(Color.white).frame(width: g.size.width * (i < item ? 1 : (i == item ? (reduceMotion ? 1 : progress) : 0)))
+                                }
+                        }
+                        .frame(height: 3)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.top, 10)
+                HStack(spacing: 8) {
+                    header()
+                    IconButton(name: "close", label: "閉じる", tint: .white) { dismiss() }
+                }
+                .padding(.horizontal, 13).padding(.top, 5)
+                Spacer(minLength: 0)
+                overlay().padding(.bottom, 0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(hex: 0x111111))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    /// .poll：白い角丸18の枠・左12%・下13%・幅76%
+    private func pollCard(_ c: Post, _ poll: Poll) -> some View {
+        GeometryReader { g in
+            VStack(spacing: 6) {
+                ForEach(0..<2, id: \.self) { k in
+                    let label = k == 0 ? poll.a : poll.b
+                    Button {
+                        guard c.vote < 0 else { return }
+                        haptic(); Task { await app.vote(c, k) }
+                    } label: {
+                        ZStack(alignment: .leading) {
+                            if let pct = c.pollPct {
+                                GeometryReader { b in Rectangle().fill(Theme.pollBar).frame(width: b.size.width * CGFloat(pct[k]) / 100) }
+                                    .transition(.opacity)
+                            }
+                            HStack {
+                                Text(label + (c.vote == k ? " ✓" : "")).lineLimit(1)
+                                Spacer()
+                                if let pct = c.pollPct { Text("\(pct[k])%") }
+                            }
+                            .font(.system(size: 16, weight: .semibold)).foregroundColor(Color(hex: 0x161616))
+                            .padding(.horizontal, 16)
+                        }
+                        .frame(minHeight: 48)
+                        .background(Theme.pollOption)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                    .buttonStyle(PressStyle())
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white))
+            .frame(width: g.size.width * 0.76)
+            .position(x: g.size.width / 2, y: g.size.height * 0.87 - 60)
+            .animation(.easeOut(duration: 0.3), value: c.pollPct)
+        }
+    }
+
+    private func likeButton(_ c: Post) -> some View {
+        IconButton(name: c.liked ? "heart.fill" : "heart", size: 25, label: c.liked ? "いいねを外す" : "いいね", tint: c.liked ? Theme.red : .white) {
+            app.setLike(c, !c.liked); haptic()
+        }
+    }
+
+    private func reactButton(_ c: Post) -> some View {
+        Button { react = true } label: {
+            Group { if let r = c.reaction { Text(r).font(.system(size: 22)) } else { Icon(name: "reaction", size: 24) } }
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("リアクション")
     }
 
     private var adPage: some View {
-        VStack {
-            HStack { Spacer(); Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 18, weight: .bold)).frame(width: 44, height: 44) } }
+        VStack(spacing: 0) {
+            HStack { Spacer(); IconButton(name: "close", label: "閉じる") { dismiss() } }.padding(.horizontal, 9)
             Spacer()
-            AdCard(tall: true)
+            AdCard()
             Spacer()
         }
         .contentShape(Rectangle())
@@ -213,46 +265,36 @@ struct StoryViewer: View {
 
     // MARK: - 動き
 
-    private func like(_ c: Post) {
-        if !c.liked { app.setLike(c, true) } else { app.setLike(c, false) }
-        haptic(.medium)
-        if !c.liked {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { burst = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { withAnimation { burst = false } }
-        }
-    }
-
-    private func send(_ c: Post) {
-        let t = comment.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        Task {
-            if let e = await app.comment(c, t) { commentNote = e } else { commentNote = "送った"; comment = "" }
-            commentFocus = false
-        }
-    }
-
     private func currentCount() -> Int {
-        guard pages.indices.contains(page), case .person(let i) = pages[page] else { return 1 }
-        return max(1, items(live(people[i])).count)
+        if start.own { return max(1, app.me?.stories.count ?? 0) }
+        guard pages.indices.contains(page), case .person(let uid) = pages[page], let p = order.first(where: { $0.uid == uid }) else { return 1 }
+        return max(1, items(p).count)
     }
 
     private func next() {
         progress = 0
-        if photo + 1 < currentCount() { photo += 1; markSeen(); return }
-        if page + 1 < pages.count { page += 1; photo = 0; commentNote = nil; markSeen() } else { dismiss() }
+        if item + 1 < currentCount() { withAnimation(.easeOut(duration: 0.15)) { item += 1 }; markSeen(); return }
+        if !start.own && page + 1 < pages.count { withAnimation(.easeOut(duration: 0.2)) { page += 1; item = 0 }; markSeen() } else { dismiss() }
     }
 
     private func prev() {
         progress = 0
-        if photo > 0 { photo -= 1; return }
-        if page > 0 { page -= 1; photo = 0; commentNote = nil }
+        if item > 0 { withAnimation(.easeOut(duration: 0.15)) { item -= 1 }; return }
+        if !start.own && page > 0 { withAnimation(.easeOut(duration: 0.2)) { page -= 1; item = 0 } } else { dismiss() }
+    }
+
+    private func doubleLike() {
+        guard !start.own, pages.indices.contains(page), case .person(let uid) = pages[page], let p = order.first(where: { $0.uid == uid }) else { return }
+        let list = items(p)
+        guard list.indices.contains(item) else { return }
+        if !list[item].liked { app.setLike(list[item], true) }
+        haptic(.medium); burst = true
     }
 
     private func markSeen() {
-        guard pages.indices.contains(page), case .person(let i) = pages[page] else { return }
-        let p = people[i]
+        guard !start.own, pages.indices.contains(page), case .person(let uid) = pages[page], let p = order.first(where: { $0.uid == uid }) else { return }
         let list = items(p)
-        if list.indices.contains(photo), p.stories.contains(where: { $0.id == list[photo].id }) { app.seenStories.insert(list[photo].id) }
+        if list.indices.contains(item), list[item].kind == "story" { app.seenStories.insert(list[item].id) }
         if p.stories.isEmpty { app.seenStories.insert("p:" + p.uid + Day.today()) }
     }
 }

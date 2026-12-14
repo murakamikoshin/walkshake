@@ -1,175 +1,160 @@
 import SwiftUI
 import UIKit
 import CoreLocation
+import CoreBluetooth
+import UserNotifications
 
-/// 設定（自分タブの歯車）
+/// 29 設定：すれ違い／通知／アカウント／バージョン（5回押すとテスト用）
 struct SettingsView: View {
     @EnvironmentObject var app: AppModel
-    @ObservedObject var log = Log.shared
-    @Environment(\.dismiss) private var dismiss
-    @State private var versionTaps = 0
-    @State private var note: String?
-    @State private var addLogin = false
+    @EnvironmentObject var nav: Nav
+    @State private var taps = 0
+    @State private var debug = false
 
-    private var loginText: String {
-        let l = app.me?.logins ?? []
-        let t = [l.contains("apple") ? "Apple" : nil, l.contains("google") ? "Google" : nil].compactMap { $0 }
-        return t.isEmpty ? "なし" : t.joined(separator: "・")
+    var body: some View {
+        PageScreen(title: "設定") {
+            BlockTitle("すれ違い")
+            Block {
+                SettingSwitch(title: "すれ違う", on: Binding(get: { !app.paused }, set: { app.paused = !$0 }))
+                SettingSwitch(title: "電車・車では記録しない", on: $app.noMoving)
+                SettingSwitch(title: "省電力", on: $app.powerSave)
+            }
+            .padding(.bottom, 8)
+            BlockTitle("通知")
+            Block {
+                HStack {
+                    Text("まとめの通知").font(.system(size: 14, weight: .semibold))
+                    Spacer()
+                    Menu {
+                        Picker("まとめの通知", selection: $app.notifyHour) {
+                            ForEach([7, 12, 18, 19, 20, 21, 22, 23], id: \.self) { h in Text("\(h)時").tag(h) }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("\(app.notifyHour)時").font(.system(size: 14))
+                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundColor(Theme.quiet).frame(minHeight: 44)
+                    }
+                }
+                .padding(.horizontal, 14).frame(minHeight: 55)
+                SettingSwitch(title: "1年前の今日", on: $app.yearAgo)
+            }
+            .padding(.bottom, 8)
+            BlockTitle("アカウント")
+            Block {
+                ItemRow(icon: "lock", title: "ログイン方法を追加", sub: loginText) { nav.push(.link) }
+                SettingSwitch(title: "IDで検索できる", on: Binding(get: { app.me?.profile.searchable ?? false }, set: { v in Task { _ = await app.updateProfile(["searchable": v]) } }))
+                ItemRow(icon: "map", title: "端末の許可") { nav.push(.permission) }
+            }
+            .padding(.bottom, 8)
+            Button { taps += 1; if taps >= 5 { app.debug = true; debug = true; taps = 0 } } label: {
+                Text("Walkshake　\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                    .font(.system(size: 13)).foregroundColor(Theme.quiet).frame(minHeight: 44)
+            }
+            if app.debug {
+                Button("テスト用") { debug = true }.font(.system(size: 13)).foregroundColor(Theme.quiet).frame(minHeight: 44)
+            }
+        }
+        .sheet(isPresented: $debug) { DebugView() }
     }
 
+    private var loginText: String {
+        var t: [String] = []
+        let l = app.me?.logins ?? []
+        if l.contains("apple") { t.append("Apple") }
+        if l.contains("google") { t.append("Google") }
+        if app.me?.email != nil { t.append("メール") }
+        return t.isEmpty ? "まだありません" : t.joined(separator: "・") + " 追加済み"
+    }
+}
+
+/// テスト用（すれ違いの記録・ログ）
+struct DebugView: View {
+    @EnvironmentObject var app: AppModel
+    @ObservedObject var log = Log.shared
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Toggle("すれ違う", isOn: Binding(get: { !app.paused }, set: { app.paused = !$0 }))
-                    Toggle("移動中（電車・車）は記録しない", isOn: $app.noMoving)
-                    Toggle("省電力", isOn: $app.powerSave)
-                } header: { Text("すれ違い") }
-
-                Section {
-                    Picker("まとめの通知", selection: $app.notifyHour) {
-                        ForEach([7, 12, 18, 19, 20, 21, 22, 23], id: \.self) { h in Text("\(h)時").tag(h) }
-                    }
-                    Toggle("1年前の今日", isOn: $app.yearAgo)
-                } header: { Text("通知") }
-
-                Section {
-                    HStack { Text("メール"); Spacer(); Text(app.me?.email ?? "なし").foregroundColor(Theme.mute) }
-                    HStack { Text("Apple・Google"); Spacer(); Text(loginText).foregroundColor(Theme.mute) }
-                    Button("ログイン方法を足す") { addLogin = true }
-                    Toggle("IDで検索できる", isOn: Binding(get: { app.me?.profile.searchable ?? false }, set: { v in Task { _ = await app.updateProfile(["searchable": v]) } }))
-                } header: { Text("アカウント") }
-
-                Section {
-                    statusRow("位置情報", locText, ok: app.locationStatus == .authorizedAlways)
-                } header: { Text("許可") }
-
-                Section {
-                    Text("Walkshake 0.2（テスト版）").foregroundColor(Theme.mute)
-                        .onTapGesture { versionTaps += 1; if versionTaps >= 5 { app.debug = true } }
+                Toggle("すれ違ったら通知", isOn: $app.notifyDebug)
+                Toggle("Bluetooth", isOn: $app.bleOn)
+                Button("今すぐ同期") { Task { await app.refreshAll() } }
+                if let s = app.lastSync { Text("最後の同期 \(s.formatted(date: .omitted, time: .standard))").font(.footnote) }
+                ForEach(app.encounters) { e in
+                    HStack { Text(e.name); Spacer(); Text(e.methods.map(AppModel.label).joined(separator: "・")).font(.caption) }
                 }
+                ShareLink(item: log.text()) { Label("ログを送る", systemImage: "square.and.arrow.up") }
+                Button("ログを消す", role: .destructive) { log.clear() }
+                ForEach(log.lines.prefix(200)) { l in
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(l.at.formatted(date: .omitted, time: .standard)).font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
+                        Text(l.text).font(.system(size: 12))
+                    }
+                }
+                Button("テスト用を隠す") { app.debug = false }
+            }
+            .navigationTitle("テスト用").navigationBarTitleDisplayMode(.inline)
+        }
+        .preferredColorScheme(.dark)
+    }
+}
 
-                if app.debug { debugSection }
+/// 43 端末の許可：位置情報・Bluetooth・通知の状態。押すとiPhoneの設定へ
+struct PermissionStatusView: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var nav: Nav
+    @State private var notify = false
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        PageScreen(title: "端末の許可") {
+            Block {
+                row("位置情報", ok: app.locationStatus == .authorizedAlways, sub: locText)
+                row("Bluetooth", ok: CBManager.authorization == .allowedAlways, sub: CBManager.authorization == .allowedAlways ? "許可" : "オフ")
+                row("通知", ok: notify, sub: notify ? "許可" : "オフ")
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.bg)
-            .navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
+            Hint("変更はiPhoneの設定から行います。")
+            Spacer().frame(height: 22)
+            Btn("ホームに戻る") { nav.home() }
         }
-        .foregroundColor(Theme.ink)
-        .tint(Theme.ink)
-        .sheet(isPresented: $addLogin) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("ログイン方法を足す").font(.system(size: 22, weight: .bold)).padding(.top, 24)
-                Text("機種変更や入れ直しのとき、このアカウントに戻れる").font(.system(size: 14)).foregroundColor(Theme.mute)
-                Spacer()
-                LoginButtons { _, _ in addLogin = false; Task { await app.refreshAll() } }
-            }
-            .padding(24).background(Theme.bg.ignoresSafeArea()).foregroundColor(Theme.ink)
-            .presentationDetents([.medium])
-        }
+        .task { await refreshNotify() }
+        .onChange(of: phase) { _, p in if p == .active { Task { await refreshNotify() } } }
     }
 
-    @ViewBuilder private var debugSection: some View {
-        Section {
-            Toggle("見えるまでの遅延なし", isOn: $app.noDelay)
-            Toggle("すれ違ったら通知", isOn: $app.notifyDebug)
-            Toggle("Bluetooth", isOn: $app.bleOn)
-            Button("今すぐ同期") { Task { await app.refreshAll() } }
-            if let s = app.lastSync { Text("最後の同期 \(s.formatted(date: .omitted, time: .standard))").font(.footnote).foregroundColor(Theme.mute) }
-            ForEach(app.encounters) { e in
-                HStack { Text(e.name); Spacer(); Text(e.methods.map(AppModel.label).joined(separator: "・")).font(.caption).foregroundColor(Theme.mute) }
-            }
-            HStack {
-                ShareLink(item: log.text()) { Label("ログを送る", systemImage: "square.and.arrow.up") }
-                Spacer()
-                Button(role: .destructive) { log.clear() } label: { Image(systemName: "trash") }
-            }
-            ForEach(log.lines.prefix(200)) { l in
-                HStack(alignment: .top, spacing: 8) {
-                    Text(l.at.formatted(date: .omitted, time: .standard)).font(.system(size: 11, design: .monospaced)).foregroundColor(Theme.mute)
-                    Text(l.text).font(.system(size: 12))
-                }
-            }
-            Button("テスト用を隠す") { app.debug = false; versionTaps = 0 }
-        } header: { Text("テスト用") }
+    private func refreshNotify() async {
+        let s = await UNUserNotificationCenter.current().notificationSettings()
+        notify = s.authorizationStatus == .authorized || s.authorizationStatus == .provisional
     }
 
     private var locText: String {
         switch app.locationStatus {
-        case .authorizedAlways: return "常に"
+        case .authorizedAlways: return "常に許可"
         case .authorizedWhenInUse: return "使用中のみ"
-        case .denied, .restricted: return "オフ"
-        default: return "まだ"
+        default: return "オフ"
         }
     }
 
-    private func statusRow(_ t: String, _ v: String, ok: Bool) -> some View {
-        Button {
+    private func row(_ t: String, ok: Bool, sub: String) -> some View {
+        ItemRow(icon: ok ? "check" : "stop", title: t, sub: sub) {
             if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
-        } label: {
-            HStack {
-                Text(t)
-                Spacer()
-                Text(v).foregroundColor(ok ? Theme.mute : Theme.heart)
-                Image(systemName: "chevron.right").font(.system(size: 12)).foregroundColor(Theme.mute)
-            }
         }
-        .foregroundColor(Theme.ink)
     }
 }
 
-/// お知らせ（ベル）
-struct NoticesView: View {
+/// 30 ログイン方法の追加：はじめると同じ形で「今のアカウントに追加」
+struct LinkLoginView: View {
     @EnvironmentObject var app: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var blocking: Notice?
-    @State private var friends = false
-
     var body: some View {
-        NavigationStack {
-            List {
-                if app.notices.isEmpty {
-                    Text("まだお知らせはない").foregroundColor(Theme.mute)
-                }
-                ForEach(app.notices) { n in
-                    HStack(spacing: 12) {
-                        icon(n.kind).frame(width: 36, height: 36).background(Circle().fill(Theme.s1))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(AppModel.noticeText(n)).font(.system(size: 15, weight: n.t > app.noticesSeenAt ? .bold : .regular))
-                            Text(Date(timeIntervalSince1970: n.t).ago).font(.caption).foregroundColor(Theme.mute)
-                        }
-                        Spacer()
-                        if n.kind == "often" {
-                            Button("すれ違わない") { blocking = n }.font(.system(size: 13, weight: .bold)).buttonStyle(.bordered).tint(Theme.ink)
-                        } else if n.kind == "friend_req" {
-                            Button("見る") { friends = true }.font(.system(size: 13, weight: .bold)).buttonStyle(.bordered).tint(Theme.ink)
-                        }
-                    }
-                }
+        VStack(spacing: 0) {
+            NavLine("ログイン方法を追加")
+            WelcomeBody(subtitle: "今のアカウントに追加") { r, _ in
+                if case .loggedIn = r { toast("そのアカウントに切り替えました") } else { toast("ログイン方法を追加しました") }
+                Task { await app.refreshAll() }
+                dismiss()
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.bg)
-            .navigationTitle("お知らせ").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
-            .refreshable { await app.refreshAll() }
         }
-        .foregroundColor(Theme.ink)
-        .onDisappear { app.noticesSeenAt = Date().timeIntervalSince1970 }
-        .sheet(isPresented: $friends) { FriendsView() }
-        .confirmationDialog("この人とは今後すれ違わない。相手には伝わらない", isPresented: Binding(get: { blocking != nil }, set: { if !$0 { blocking = nil } }), titleVisibility: .visible) {
-            Button("すれ違わないようにする", role: .destructive) { if let o = blocking?.other { app.block(o) }; blocking = nil }
-        }
-    }
-
-    @ViewBuilder private func icon(_ kind: String) -> some View {
-        switch kind {
-        case "like": Image(systemName: "heart.fill").foregroundColor(Theme.heart)
-        case "react": Image(systemName: "face.smiling")
-        case "comment": Image(systemName: "bubble.right")
-        case "friend_req", "friend_ok": Image(systemName: "person.badge.plus")
-        case "often": Image(systemName: "arrow.triangle.2.circlepath")
-        default: Image(systemName: "bell")
-        }
+        .background(Color.black.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
     }
 }

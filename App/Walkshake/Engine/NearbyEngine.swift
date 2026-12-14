@@ -6,6 +6,8 @@ import MultipeerConnectivity
 final class NearbyEngine: NSObject {
     static let serviceType = "walkshake"
     var onFound: (_ uid: String, _ name: String, _ seconds: Double) -> Void = { _, _, _ in }
+    /// ローカルネットワークの許可がないなどで探せないとき
+    var onFail: () -> Void = {}
 
     private var peer: MCPeerID?
     private var adv: MCNearbyServiceAdvertiser?
@@ -46,6 +48,7 @@ extension NearbyEngine: MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowse
 
     func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didNotStartAdvertisingPeer error: Error) {
         Log.add("近くの人と：合図を出せない \(error.localizedDescription)")
+        DispatchQueue.main.async { self.onFail() }
     }
 
     func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
@@ -59,5 +62,6 @@ extension NearbyEngine: MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowse
 
     func browser(_ browser: MCNearbyServiceBrowser, didNotStartBrowsingForPeers error: Error) {
         Log.add("近くの人と：探せない \(error.localizedDescription)")
+        DispatchQueue.main.async { self.onFail() }
     }
 }

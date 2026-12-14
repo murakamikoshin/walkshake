@@ -1,77 +1,161 @@
 import SwiftUI
 import UIKit
+import CoreBluetooth
 
-struct FoundPerson: Identifiable { let id: String; let name: String }
-
-/// 近くの人と：開いている間、同じ画面を開いている近くの人と、見つかったそばから即すれ違う。選ばない・待たない
+/// 04 近くの人と：同じ画面を開いている人と、見つけたそばからすれ違う（自動で友達にはならない）
+/// 45 近くの人の検出不可：ローカルネットワークやBluetoothが使えないとき
 struct NearbyView: View {
     @EnvironmentObject var app: AppModel
+    @EnvironmentObject var nav: Nav
     @Environment(\.dismiss) private var dismiss
-    @State private var found: [FoundPerson] = []
-    @State private var pulse = false
-    @AppStorage("askedLocalNetwork") private var asked = false
+    @State private var found: [(uid: String, name: String)] = []
+    @State private var failed = false
+    @State private var ping = false
 
     var body: some View {
-        ZStack {
-            Theme.bg.ignoresSafeArea()
-            VStack(spacing: 0) {
-                Text("近くの人とすれ違う").font(.system(size: 17, weight: .semibold)).frame(height: 56)
-                ZStack {
-                    ForEach(0..<3, id: \.self) { i in
-                        Circle().stroke(Theme.ink.opacity(0.6), lineWidth: 1.5).frame(width: 90, height: 90)
-                            .scaleEffect(pulse ? 2.8 : 0.8).opacity(pulse ? 0 : 0.6)
-                            .animation(.easeOut(duration: 2.4).repeatForever(autoreverses: false).delay(Double(i) * 0.8), value: pulse)
-                    }
-                    LetterIcon(name: app.name.isEmpty ? "?" : app.name, size: 76)
-                }
-                .frame(height: 250).clipped()
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(found) { f in
-                            HStack(spacing: 12) {
-                                LetterIcon(name: f.name, size: 44)
-                                Text(f.name).font(.system(size: 15, weight: .bold))
-                                Spacer()
-                            }
-                            .padding(.horizontal, 16).padding(.vertical, 8)
-                            .transition(.scale.combined(with: .opacity))
-                        }
-                    }
-                }
-                SecondaryButton(title: "やめる") { dismiss() }.padding(16)
-            }
+        Group {
+            if failed { deniedView } else { searchView }
         }
-        .foregroundColor(Theme.ink)
-        .overlay {
-            // 初めてのときだけ：iPhoneの「ローカルネットワーク」の許可画面の前に説明を出す
-            if !asked {
-                PermissionStep(icon: "dot.radiowaves.left.and.right", title: "近くの人と",
-                               points: ["この画面を開いている近くの人を、Wi-FiとBluetoothで探す", "見つかった人とすぐすれ違う。友達にはならない"],
-                               alert: PermissionText.localNetwork) {
-                    asked = true; begin()
-                } skip: { dismiss() }
-                .padding(.horizontal, 24).padding(.bottom, 16)
-                .background(Theme.bg.ignoresSafeArea())
-            }
-        }
-        .onAppear {
-            pulse = true
-            if asked { begin() }
-        }
+        .onAppear(perform: begin)
         .onDisappear {
             app.nearby.stop()
             UIApplication.shared.isIdleTimerDisabled = false
         }
     }
 
-    private func begin() {
-            UIApplication.shared.isIdleTimerDisabled = true
-            app.nearby.onFound = { uid, name, secs in
-                guard !found.contains(where: { $0.id == uid }) else { return }
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { found.append(FoundPerson(id: uid, name: name)) }
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                app.metNearby(uid: uid, name: name, seconds: secs)
+    private var searchView: some View {
+        PageScreen(title: "近くの人と", scroll: false) {
+            VStack(spacing: 0) {
+                H2(found.isEmpty ? "近くの人を探しています" : "すれ違いました").multilineTextAlignment(.center)
+                radar.padding(.vertical, 40)
+                Text(found.isEmpty ? "Wi-Fi と Bluetooth" : found.map(\.name).joined(separator: "、"))
+                    .font(.h3).multilineTextAlignment(.center)
+                Hint("同じ画面を開いている人とすれ違います。自動で友達になることはありません。")
+                    .multilineTextAlignment(.center).padding(.top, 8)
             }
-            app.nearby.start(uid: app.uid, name: app.name)
+            .frame(maxWidth: .infinity)
+        } bottom: {
+            if found.isEmpty { Btn("やめる") { dismiss() } } else { Btn("ホームへ") { nav.home() } }
+        }
+    }
+
+    /// .radar：同心円＋広がる光。真ん中に自分（77）、見つかった人は右上に（59）
+    private var radar: some View {
+        let d = min(310, UIScreen.main.bounds.width * 0.8)
+        return ZStack {
+            ForEach(1..<4) { i in
+                Circle().stroke(Color.white.opacity(0.16), lineWidth: 1).frame(width: d * CGFloat(i) / 3.4, height: d * CGFloat(i) / 3.4)
+            }
+            Circle().stroke(Color.white.opacity(0.16), lineWidth: 1).frame(width: d, height: d)
+            Circle()
+                .fill(RadialGradient(colors: [Color(hex: 0x9FFFC3, alpha: 0.16), .clear], center: .center, startRadius: 0, endRadius: d / 2))
+                .frame(width: d, height: d)
+                .scaleEffect(ping ? 1.3 : 0.1).opacity(ping ? 0 : 1)
+                .animation(.easeOut(duration: 2).repeatForever(autoreverses: false), value: ping)
+            Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 77)
+            ForEach(Array(found.prefix(4).enumerated()), id: \.element.uid) { i, f in
+                Avatar(uid: f.uid, name: f.name, size: 59)
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.black, lineWidth: 3))
+                    .offset(x: [d * 0.28, -d * 0.3, d * 0.3, -d * 0.26][i], y: [-d * 0.32, -d * 0.22, d * 0.24, d * 0.3][i])
+                    .transition(.scale(scale: 0.85).combined(with: .opacity).combined(with: .offset(y: 12)))
+            }
+        }
+        .frame(width: d, height: d)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var deniedView: some View {
+        PageScreen(title: "許可が必要です", scroll: false) {
+            Spacer(minLength: 0)
+            Art(icon: "lock")
+            H2("近くの人が見つかりません")
+            Hint("設定でローカルネットワークとBluetoothを許可してください。")
+            Spacer(minLength: 0)
+        } bottom: {
+            Btn("設定を開く") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+            Btn("閉じる", kind: .bare) { dismiss() }
+        }
+    }
+
+    private func begin() {
+        ping = true
+        if CBManager.authorization == .denied || CBManager.authorization == .restricted { failed = true; return }
+        UIApplication.shared.isIdleTimerDisabled = true
+        app.nearby.onFound = { uid, name, secs in
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            withAnimation(.easeOut(duration: 0.36)) { found.append((uid, name)) }
+            app.metNearby(uid: uid, name: name, seconds: secs)
+        }
+        app.nearby.onFail = { withAnimation { failed = true } }
+        app.nearby.start(uid: app.uid, name: app.name)
+    }
+}
+
+/// 05 お知らせ：今日／昨日に分けて、申請・お互いのいいね・コメントなど
+struct NoticesView: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var nav: Nav
+    @State private var blocking: Notice?
+
+    var body: some View {
+        let today = app.notices.filter { Calendar.current.isDateInToday(Date(timeIntervalSince1970: $0.t)) }
+        let older = app.notices.filter { !Calendar.current.isDateInToday(Date(timeIntervalSince1970: $0.t)) }
+        PageScreen(title: "お知らせ") {
+            if app.notices.isEmpty {
+                Hint("まだお知らせはありません。")
+            }
+            if !today.isEmpty { section("今日", today) }
+            if !older.isEmpty { section("それより前", older) }
+        }
+        .refreshable { await app.refreshAll() }
+        .onDisappear { app.noticesSeenAt = Date().timeIntervalSince1970 }
+        .sheet(item: $blocking) { n in
+            SheetBox(title: "ブロックしますか？") {
+                Hint("この人と今後すれ違わなくなります。相手には通知されません。")
+                Btn("ブロックする", kind: .sheetMinorRed) { if let o = n.other { app.block(o) }; blocking = nil; toast("ブロックしました") }.padding(.top, 10)
+            }
+            .fitSheet()
+        }
+    }
+
+    private func section(_ title: String, _ list: [Notice]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            BlockTitle(title)
+            Block {
+                ForEach(list) { n in row(n) }
+            }
+            .padding(.bottom, 14)
+        }
+    }
+
+    @ViewBuilder private func row(_ n: Notice) -> some View {
+        let name = n.name ?? "すれ違った人"
+        switch n.kind {
+        case "friend_req":
+            PersonRow(uid: n.other ?? "", name: name, sub: "友達申請が届きました") {
+                Button("見る") { nav.push(.friends) }.font(.system(size: 14, weight: .semibold)).frame(minWidth: 44, minHeight: 44)
+            }
+        case "often":
+            PersonRow(uid: n.other ?? "", name: name, sub: "よくすれ違います") {
+                IconButton(name: "dots", label: "メニュー") { blocking = n }
+            }
+        case "comment", "like", "react":
+            Button { if let p = n.post { nav.push(.activity(p)) } } label: {
+                PersonRow(uid: n.other ?? "", name: name, sub: sub(n)) { Icon(name: "right", size: 16).frame(width: 44, height: 44) }
+            }
+            .buttonStyle(PressStyle())
+        default:
+            PersonRow(uid: n.other ?? "", name: name, sub: sub(n)) { EmptyView() }
+        }
+    }
+
+    private func sub(_ n: Notice) -> String {
+        switch n.kind {
+        case "like": return n.name != nil ? "お互いにいいねしました" : "あなたの写真にいいねしました"
+        case "react": return "\(n.text ?? "")でリアクションしました"
+        case "comment": return "あなたの写真にコメントしました"
+        case "friend_ok": return "友達になりました"
+        default: return "お知らせ"
+        }
     }
 }

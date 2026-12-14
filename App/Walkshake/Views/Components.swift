@@ -1,199 +1,282 @@
 import SwiftUI
 import UIKit
 
-/// アイコン：写真を設定していればそれ、なければ名前の頭文字。友達は緑の枠と右下の人マーク
+// MARK: - 画面の行き先（NavigationStack）
+
+enum Route: Hashable {
+    case notices, near, friends, search, qr, scan, settings, permission, link, edit, places, share, ad
+    case activity(String)
+}
+
+/// 画面の切り替えをまとめる（押して進む画面・カメラ・ストーリー）
+@MainActor
+final class Nav: ObservableObject {
+    @Published var path: [Route] = []
+    @Published var tab = 0
+    @Published var camera: CamMode?
+    @Published var story: StoryStart?
+
+    func push(_ r: Route) { path.append(r) }
+    func home() { path = []; tab = 0 }
+    func me() { path = []; tab = 1 }
+    /// ＋：今日の1枚がまだなら今日の1枚、投稿済みならストーリー
+    func take(_ app: AppModel, story: Bool = false) {
+        camera = CamMode(id: (story || app.me?.todayPost != nil) ? "story" : "today")
+    }
+}
+
+struct CamMode: Identifiable { let id: String }
+struct StoryStart: Identifiable { let id = UUID(); let uid: String; var own = false }
+
+// MARK: - アイコン（角丸30%）
+
 struct Avatar: View {
     let uid: String
     let name: String
     var iconv: Int = 0
-    var size: CGFloat = 44
-    var friend = false
+    var size: CGFloat = 38
+    var friend = false   // 互換のため（枠は呼ぶ側で付ける）
 
     var body: some View {
-        let r = size * 0.3
-        ZStack {
+        Group {
             if let u = API.iconURL(uid, v: iconv) {
                 AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { LetterIcon(name: name, size: size) }
-                    .frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: r, style: .continuous))
             } else {
                 LetterIcon(name: name, size: size)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if friend && size >= 30 {
-                Image(systemName: "person.fill").font(.system(size: max(8, size * 0.16), weight: .bold)).foregroundColor(.black)
-                    .padding(max(2, size * 0.05)).background(Circle().fill(Theme.acc)).offset(x: size * 0.08, y: size * 0.08)
-            }
-        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
         .accessibilityHidden(true)
     }
 }
 
-/// サーバーの写真（正方形）
+/// サーバーの写真
 struct PostImage: View {
     let id: String
     var corner: CGFloat = 0
-    /// 幅/高さ。今日の1枚は4:5、ストーリーは9:16、一覧のマスは1:1（はみ出た所は切る）
-    var aspect: CGFloat = 1
+    /// 幅/高さ。今日の1枚は4:5、ストーリーは9:16。nil なら枠いっぱい
+    var aspect: CGFloat? = 1
 
     var body: some View {
-        Color.clear
-            .aspectRatio(aspect, contentMode: .fit)
-            .overlay {
-                AsyncImage(url: API.imageURL(id), transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-                    switch phase {
-                    case .success(let img): img.resizable().scaledToFill()
-                    case .failure: Theme.s1.overlay(Image(systemName: "photo").foregroundColor(Theme.mute))
-                    default: Theme.s1.overlay(ProgressView().tint(Theme.mute))
-                    }
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-            .contentShape(Rectangle())
-    }
-}
-
-/// 「2回目」「3回目」「4回目+」の白い小札（初めての人には出さない）
-struct TimesChip: View {
-    let times: Int
-    var body: some View {
-        if times >= 2 {
-            Text(times <= 3 ? "\(times)回目" : "4回目+").font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 7).padding(.vertical, 2).background(Theme.ink).foregroundColor(.black).clipShape(Capsule())
-        }
-    }
-}
-
-/// 6種類のリアクション（文字は打てない）
-let reactionEmojis = ["😂", "😍", "🔥", "👏", "😮", "🥹"]
-
-struct ReactionBar: View {
-    let current: String?
-    let pick: (String?) -> Void
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(reactionEmojis, id: \.self) { e in
-                Button { pick(current == e ? nil : e) } label: {
-                    Text(e).font(.system(size: 28)).frame(width: 48, height: 48)
-                        .background(Circle().fill(current == e ? Theme.ink.opacity(0.25) : Color.clear))
-                }
-                .accessibilityLabel("リアクション \(e)")
+        Group {
+            if let a = aspect {
+                Color.clear.aspectRatio(a, contentMode: .fit).overlay { image }
+            } else {
+                Color.clear.overlay { image }
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Capsule().fill(Theme.s2))
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .contentShape(Rectangle())
     }
-}
 
-/// 投稿・ストーリーの「…」：見ないようにする／ブロック（今後すれ違わない）／通報（相手には伝わらない）
-struct PostMenu: View {
-    @EnvironmentObject var app: AppModel
-    let uid: String
-    let name: String
-    let postID: String?
-    var onDone: () -> Void = {}
-    @State private var confirmBlock = false
-    @State private var reporting = false
-
-    var body: some View {
-        Menu {
-            Button { app.mute(uid); onDone() } label: { Label("\(name)を見ないようにする", systemImage: "eye.slash") }
-            Button(role: .destructive) { confirmBlock = true } label: { Label("ブロック（今後すれ違わない）", systemImage: "hand.raised") }
-            Button(role: .destructive) { reporting = true } label: { Label("通報", systemImage: "exclamationmark.bubble") }
-        } label: {
-            Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).frame(width: 44, height: 44).contentShape(Rectangle())
-        }
-        .accessibilityLabel("\(name)のメニュー")
-        .confirmationDialog("\(name)をブロックすると、今後すれ違わない。相手には伝わらない", isPresented: $confirmBlock, titleVisibility: .visible) {
-            Button("ブロック", role: .destructive) { app.block(uid); onDone() }
-        }
-        .confirmationDialog("通報の理由", isPresented: $reporting, titleVisibility: .visible) {
-            ForEach(["人が写っている", "いやがらせ・不快", "連絡先・出会いの誘い", "なりすまし", "その他"], id: \.self) { r in
-                Button(r, role: .destructive) { app.report(uid, post: postID, reason: r); onDone() }
-            }
-        } message: { Text("相手には伝わらない。写真とすれ違った日時を保存して、ブロックもする") }
-    }
-}
-
-/// 下から出る短い知らせ
-struct Toast: ViewModifier {
-    @Binding var text: String?
-    func body(content: Content) -> some View {
-        content.overlay(alignment: .bottom) {
-            if let t = text {
-                Text(t).font(.system(size: 14, weight: .bold)).padding(.horizontal, 18).padding(.vertical, 12)
-                    .background(Theme.s2).foregroundColor(Theme.ink).clipShape(Capsule()).padding(.bottom, 110)
-                    .transition(.opacity)
-                    .task { try? await Task.sleep(nanoseconds: 2_000_000_000); withAnimation { text = nil } }
+    private var image: some View {
+        AsyncImage(url: API.imageURL(id), transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
+            switch phase {
+            case .success(let img): img.resizable().scaledToFill()
+            case .failure: Theme.well
+            default: Color(hex: 0x111111)
             }
         }
     }
 }
 
-extension View {
-    func toast(_ t: Binding<String?>) -> some View { modifier(Toast(text: t)) }
-}
-
-/// 広告の枠（配信前にAdMobのネイティブ広告に差し替える）
-struct AdCard: View {
-    var tall = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 10).fill(Theme.s2).frame(width: 36, height: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("スポンサー").font(.system(size: 14, weight: .bold))
-                    Text("広告").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.mute)
-                }
-                Spacer()
-                Image(systemName: "info.circle").foregroundColor(Theme.mute).accessibilityLabel("広告について")
-            }
-            .padding(.horizontal, 16)
-            Rectangle().fill(Theme.s1).aspectRatio(tall ? 0.6 : 1, contentMode: .fit)
-                .overlay(Text("広告").font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.mute))
-        }
-        .padding(.vertical, 12)
-    }
-}
-
-/// 設定などで使う行
-struct RowLink<Dest: View>: View {
-    let icon: String
-    let title: String
-    var value: String? = nil
-    @ViewBuilder let dest: () -> Dest
-    var body: some View {
-        NavigationLink(destination: dest) {
-            HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 24).foregroundColor(Theme.mute)
-                Text(title).font(.system(size: 15, weight: .semibold))
-                Spacer()
-                if let v = value { Text(v).font(.system(size: 13)).foregroundColor(Theme.mute) }
-                Image(systemName: "chevron.right").font(.system(size: 12)).foregroundColor(Theme.mute)
-            }
-            .padding(.horizontal, 16).frame(minHeight: 52).contentShape(Rectangle())
-        }
-        .foregroundColor(Theme.ink)
-    }
-}
-
-struct Card<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-    var body: some View {
-        VStack(spacing: 0) { content() }.background(Theme.s1).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-}
+let reactionEmojis = ["👏", "😍", "😂", "🥹", "🔥", "😮"]
 
 func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
     UIImpactFeedbackGenerator(style: style).impactOccurred()
 }
 
+/// いいねをダブルタップしたときのハート（.burst：0.8秒で出て消える）
+struct Burst: View {
+    @Binding var on: Bool
+    @State private var phase = 0
+    var body: some View {
+        Icon(name: "heart.fill", size: 92).foregroundColor(.white)
+            .shadow(color: .black.opacity(0.25), radius: 15, y: 2)
+            .scaleEffect(phase == 0 ? 0.5 : (phase == 1 ? 1.12 : 1))
+            .opacity(phase == 0 || phase == 3 ? 0 : 1)
+            .allowsHitTesting(false)
+            .onChange(of: on) { _, v in
+                guard v else { return }
+                phase = 0
+                withAnimation(.easeOut(duration: 0.24)) { phase = 1 }
+                withAnimation(.easeInOut(duration: 0.36).delay(0.24)) { phase = 2 }
+                withAnimation(.easeIn(duration: 0.2).delay(0.6)) { phase = 3 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.86) { on = false; phase = 0 }
+            }
+    }
+}
+
+// MARK: - シート
+
+/// リアクション（6種類）
+struct ReactionSheet: View {
+    let current: String?
+    let pick: (String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        SheetBox(title: "リアクション") {
+            HStack(spacing: 0) {
+                ForEach(reactionEmojis, id: \.self) { e in
+                    Button { pick(current == e ? nil : e); dismiss() } label: {
+                        Text(e).font(.system(size: 28)).frame(minWidth: 42, minHeight: 54)
+                            .background(Circle().fill(current == e ? Color.white.opacity(0.14) : .clear))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("リアクション \(e)")
+                }
+            }
+        }
+        .fitSheet()
+    }
+}
+
+/// 「今日だけ」：写真はいつまで見られる？
+struct LimitSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        SheetBox(title: "写真はいつまで見られる？") {
+            Hint("すれ違った人の「今日の1枚」は今日だけ。日本時間の朝4時に切り替わります。")
+            Spacer().frame(height: 22)
+            Text("友達の写真は、すれ違わない日も届きます。").font(.system(size: 15, weight: .medium))
+            Btn("閉じる") { dismiss() }.padding(.top, 10)
+        }
+        .fitSheet()
+    }
+}
+
+/// 投稿の「…」：非表示・ブロック・通報
+struct PostMenuSheet: View {
+    @EnvironmentObject var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let uid: String
+    let name: String
+    let postID: String?
+    var onDone: () -> Void = {}
+    @State private var step = 0   // 0 メニュー / 1 ブロック / 2 通報
+    @State private var reason = "人が写っている"
+    private let reasons = ["人が写っている", "いやがらせ", "不快", "連絡先", "出会いの誘い", "なりすまし", "その他"]
+
+    var body: some View {
+        Group {
+            switch step {
+            case 1:
+                SheetBox(title: "ブロックしますか？") {
+                    Hint("この人と今後すれ違わなくなります。相手には通知されません。")
+                    Btn("ブロックする", kind: .sheetMinorRed) { app.block(uid); toast("ブロックしました"); done() }.padding(.top, 10)
+                }
+            case 2:
+                SheetBox(title: "通報の理由") {
+                    Menu {
+                        Picker("通報の理由", selection: $reason) { ForEach(reasons, id: \.self) { Text($0).tag($0) } }
+                    } label: {
+                        HStack {
+                            Text(reason).font(.system(size: 16)).foregroundColor(.white)
+                            Spacer()
+                            Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
+                        }
+                        .padding(.horizontal, 15).frame(minHeight: 52)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.sheetWell))
+                    }
+                    Hint("写真とすれ違った日時を保存し、相手をブロックします。相手には通知されません。").padding(.top, 8)
+                    Btn("通報してブロック", kind: .sheetMinorRed) { app.report(uid, post: postID, reason: reason); toast("通報とブロックが完了しました"); done() }.padding(.top, 10)
+                }
+            default:
+                SheetBox(title: "\(name)の投稿") {
+                    VStack(spacing: 0) {
+                        menuRow("eye", "この人の投稿を非表示") { app.mute(uid); toast("非表示にしました"); done() }
+                        Rectangle().fill(Theme.divider).frame(height: 1)
+                        menuRow("stop", "ブロック") { withAnimation { step = 1 } }
+                        Rectangle().fill(Theme.divider).frame(height: 1)
+                        menuRow("flag", "通報") { withAnimation { step = 2 } }
+                    }
+                }
+            }
+        }
+        .fitSheet()
+    }
+
+    private func menuRow(_ icon: String, _ t: String, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) {
+            HStack(spacing: 10) {
+                Icon(name: icon, size: 21)
+                Text(t).font(.system(size: 14, weight: .semibold))
+                Spacer()
+                Icon(name: "right", size: 16)
+            }
+            .frame(minHeight: 55).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .foregroundColor(Theme.text)
+    }
+
+    private func done() { dismiss(); onDone() }
+}
+
+/// 友達へのコメント（本人にだけ届く）
+struct CommentSheet: View {
+    @EnvironmentObject var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let post: Post
+    @State private var text = ""
+    @State private var sending = false
+    @FocusState private var focus: Bool
+
+    var body: some View {
+        SheetBox(title: "\(post.name)にコメント") {
+            Hint("本人にだけ届きます。")
+            Spacer().frame(height: 22)
+            TextField("", text: $text, prompt: Text("コメントを書く").foregroundColor(Color(white: 0.45)))
+                .font(.system(size: 16)).focused($focus).submitLabel(.send).onSubmit(send)
+                .padding(.horizontal, 15).frame(minHeight: 52)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.sheetWell))
+                .onChange(of: text) { _, v in if v.count > 100 { text = String(v.prefix(100)) } }
+            Btn("送る") { send() }.padding(.top, 10).disabled(sending)
+        }
+        .fitSheet()
+        .onAppear { focus = true }
+    }
+
+    private func send() {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { toast("コメントを入力してください"); return }
+        sending = true
+        Task {
+            if let e = await app.comment(post, t) { toast(e) } else { toast("コメントを送りました"); dismiss() }
+            sending = false
+        }
+    }
+}
+
+// MARK: - スポンサー枠（.wrap > small + .art + 行）
+
+/// 広告の枠（本物の広告はAdMobを入れるときにここへ差し込む。見本の写真は入れない）
+struct AdCard: View {
+    @State private var info = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Small("スポンサー")
+            RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(hex: 0x121315))
+                .frame(height: 250).padding(.vertical, 12)
+            HStack {
+                Text("広告").font(.system(size: 15, weight: .bold))
+                Spacer()
+                Button("広告について") { info = true }.font(.system(size: 13)).foregroundColor(Theme.quiet).frame(minHeight: 44)
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 36)
+        .sheet(isPresented: $info) {
+            SheetBox(title: "広告について") { Hint("Walkshakeの運営のための広告です。広告に位置やすれ違いの情報は使いません。") }.fitSheet()
+        }
+    }
+}
+
 extension Date {
-    /// 投稿の「あとN時間」
+    /// 自分のストーリーの残り
     func leftOf(hours: Double) -> String {
         let s = Int(addingTimeInterval(hours * 3600).timeIntervalSinceNow)
-        if s <= 0 { return "まもなく消える" }
+        if s <= 0 { return "まもなく" }
         if s < 3600 { return "あと\(max(1, s / 60))分" }
         return "あと\(s / 3600)時間"
     }

@@ -1,93 +1,140 @@
 import SwiftUI
 
-/// 画面の構成：下のタブは「ホーム・撮る・自分」の3つ。上はベル（お知らせ）、歯車（設定）は自分タブのときだけ
+/// 画面の土台：上の行（ロゴ・停止中・お知らせ・設定）／中身（ホームか自分）／下のタブ（ホーム・＋・自分）
 struct RootView: View {
     @EnvironmentObject var app: AppModel
-    @State private var tab = 0
-    @State private var camera: String?
-    @State private var bell = false
-    @State private var settings = false
-    @State private var invite = false
+    @StateObject private var nav = Nav()
 
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
             if !app.onboarded || !app.registered {
-                OnboardingView()
+                OnboardingFlow()
+                    .transition(.opacity)
             } else {
-                VStack(spacing: 0) {
-                    topBar
-                    Group {
-                        if tab == 0 { HomeView(openCamera: $camera) } else { MeView(openCamera: $camera) }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    TabBar(tab: $tab) { camera = app.me?.todayPost == nil ? "today" : "story" }
+                NavigationStack(path: $nav.path) {
+                    MainTabs()
+                        .toolbar(.hidden, for: .navigationBar)
+                        .navigationDestination(for: Route.self) { r in destination(r) }
                 }
+                .tint(Theme.text)
                 if app.showReveal && !(app.home?.people.isEmpty ?? true) {
                     RevealView().transition(.opacity).zIndex(10)
                 }
             }
+            ToastLayer().zIndex(20)
         }
-        .foregroundColor(Theme.ink)
+        .environmentObject(nav)
+        .foregroundColor(Theme.text)
         .animation(.easeOut(duration: 0.25), value: app.showReveal)
-        .fullScreenCover(item: Binding(get: { camera.map { CamMode(id: $0) } }, set: { camera = $0?.id })) { m in CameraView(start: m.id) }
-        .sheet(isPresented: $bell) { NoticesView() }
-        .sheet(isPresented: $settings) { SettingsView() }
-        .sheet(isPresented: $invite) { FriendsView() }
-        .onChange(of: app.pendingInvite) { _, v in if v != nil && app.registered { invite = true } }
+        .animation(.easeOut(duration: 0.3), value: app.onboarded && app.registered)
+        .fullScreenCover(item: $nav.camera) { m in CameraView(start: m.id).environmentObject(nav) }
+        .fullScreenCover(item: $nav.story) { s in StoryViewer(start: s).environmentObject(nav) }
+        .onChange(of: app.pendingInvite) { _, v in if v != nil && app.registered { nav.push(.search) } }
     }
 
-    private var topBar: some View {
-        HStack(spacing: 2) {
-            Logo(size: 25)
-            Spacer()
-            if app.paused {
-                Text("停止中").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.mute).padding(.trailing, 6)
-            }
-            Button { bell = true } label: {
-                Image(systemName: "bell").font(.system(size: 22)).frame(width: 44, height: 44)
-                    .overlay(alignment: .topTrailing) {
-                        if app.unread > 0 { Circle().fill(Theme.heart).frame(width: 8, height: 8).offset(x: -10, y: 10) }
-                    }
-            }
-            .accessibilityLabel(app.unread > 0 ? "お知らせ、\(app.unread)件の新着" : "お知らせ")
-            if tab == 1 {
-                Button { settings = true } label: { Image(systemName: "line.3.horizontal").font(.system(size: 22)).frame(width: 44, height: 44) }
-                    .accessibilityLabel("設定")
-            }
+    @ViewBuilder
+    private func destination(_ r: Route) -> some View {
+        switch r {
+        case .notices: NoticesView()
+        case .near: NearbyView()
+        case .friends: FriendsView()
+        case .search: SearchView()
+        case .qr: MyQRView()
+        case .scan: ScanView()
+        case .settings: SettingsView()
+        case .permission: PermissionStatusView()
+        case .link: LinkLoginView()
+        case .edit: ProfileEditView()
+        case .places: ZukanView()
+        case .share: ShareSheetView()
+        case .ad: PageScreen(title: "スポンサー") { AdCard().padding(.horizontal, -21) }
+        case .activity(let id): ActivityView(postID: id)
         }
-        .foregroundColor(Theme.ink)
-        .padding(.leading, 16).padding(.trailing, 6).frame(height: 50)
     }
 }
 
-struct CamMode: Identifiable { let id: String }
+/// ホームと自分（タブ）
+struct MainTabs: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var nav: Nav
 
-/// 下のタブ：インスタと同じく「ホーム・＋・自分」をすべて同じ大きさの線のアイコンで並べる。
-/// ＋は今日まだ投稿してなければ投稿、もう投稿してればストーリーのカメラを開く
-struct TabBar: View {
-    @Binding var tab: Int
-    let onCamera: () -> Void
+    var body: some View {
+        VStack(spacing: 0) {
+            TopBar(me: nav.tab == 1)
+            ZStack {
+                if nav.tab == 0 { HomeView() } else { MeView() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            TabBar()
+        }
+        .background(Theme.bg.ignoresSafeArea())
+    }
+}
+
+/// 上の行：ロゴ／停止中／お知らせ（未読は赤い点）／設定（自分のときだけ）
+struct TopBar: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var nav: Nav
+    var me = false
+
     var body: some View {
         HStack(spacing: 0) {
-            item(0, "house", "house.fill", "ホーム")
-            Button(action: onCamera) {
-                Image(systemName: "plus.app").font(.system(size: 25))
-                    .foregroundColor(Theme.ink).frame(maxWidth: .infinity).frame(height: 48)
+            Logo(width: 135).padding(.leading, 8)
+            Spacer(minLength: 0)
+            if app.paused {
+                Button { app.paused = false; toast("すれ違いを再開しました") } label: {
+                    Text("停止中").font(.system(size: 13)).foregroundColor(Theme.quiet).frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("すれ違いを停止中。押すと再開")
+            }
+            Button { nav.push(.notices) } label: {
+                Icon(name: "bell").frame(width: 44, height: 44)
+                    .overlay(alignment: .topTrailing) {
+                        if app.unread > 0 {
+                            Circle().fill(Theme.red).frame(width: 8, height: 8)
+                                .overlay(Circle().stroke(Color.black, lineWidth: 2))
+                                .offset(x: -9, y: 11)
+                        }
+                    }
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel(app.unread > 0 ? "お知らせ、新着あり" : "お知らせ")
+            if me { IconButton(name: "menu", label: "設定") { nav.push(.settings) } }
+        }
+        .padding(.horizontal, 9).frame(height: 52)
+        .foregroundColor(Theme.text)
+    }
+}
+
+/// 下のタブ：ホーム・＋・自分（高さ54・上に線）
+struct TabBar: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var nav: Nav
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { nav.home() } label: {
+                Icon(name: nav.tab == 0 ? "home.fill" : "home", size: 25).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("ホーム")
+            Button { nav.take(app) } label: {
+                Icon(name: "add", size: 25).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("撮る")
-            item(1, "person.crop.circle", "person.crop.circle.fill", "自分")
+            Button { nav.me() } label: {
+                Group {
+                    if nav.tab == 1 { Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 27) }
+                    else { Icon(name: "me", size: 25) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("自分")
         }
-        .padding(.top, 2)
-        .background(Theme.bg.overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 0.5) })
-    }
-
-    private func item(_ i: Int, _ icon: String, _ on: String, _ label: String) -> some View {
-        Button { tab = i } label: {
-            Image(systemName: tab == i ? on : icon).font(.system(size: 24))
-                .foregroundColor(Theme.ink)
-                .frame(maxWidth: .infinity).frame(height: 48)
-        }
-        .accessibilityLabel(label)
+        .buttonStyle(PressStyle())
+        .foregroundColor(Theme.text)
+        .frame(height: 54)
+        .background(Theme.bg.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(Theme.tabLine).frame(height: 1) }
     }
 }
