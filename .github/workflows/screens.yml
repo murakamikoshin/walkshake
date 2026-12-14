@@ -22,12 +22,28 @@ jobs:
           xcrun simctl status_bar "$DEV" override --time 18:24 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
           APP=$(find dd -name "Walkshake.app" -path "*iphonesimulator*" | head -1)
           xcrun simctl install "$DEV" "$APP"
+          xcrun simctl privacy "$DEV" grant camera com.koshin.walkshake || true
           mkdir -p shots
           xcrun simctl launch "$DEV" com.koshin.walkshake; sleep 8
           xcrun simctl io "$DEV" screenshot shots/31-welcome.png
           xcrun simctl terminate "$DEV" com.koshin.walkshake
           xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999; sleep 10
           xcrun simctl io "$DEV" screenshot shots/01-home.png
+          xcrun simctl terminate "$DEV" com.koshin.walkshake || true
+          xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999 -debugScreen camera; sleep 9
+          xcrun simctl io "$DEV" screenshot shots/08-camera.png
+          xcrun simctl terminate "$DEV" com.koshin.walkshake || true
+          xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999 -debugScreen camera -debugShoot 1; sleep 9
+          xcrun simctl io "$DEV" screenshot shots/09-review.png
+          xcrun simctl terminate "$DEV" com.koshin.walkshake || true
+          xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999 -debugScreen story; sleep 9
+          xcrun simctl io "$DEV" screenshot shots/12-storycam.png
+          xcrun simctl terminate "$DEV" com.koshin.walkshake || true
+          xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999 -debugScreen me; sleep 9
+          xcrun simctl io "$DEV" screenshot shots/16-me.png
+          xcrun simctl terminate "$DEV" com.koshin.walkshake || true
+          xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999 -debugScreen settings; sleep 9
+          xcrun simctl io "$DEV" screenshot shots/29-settings.png
       - uses: actions/upload-artifact@v4
         with:
           name: shots

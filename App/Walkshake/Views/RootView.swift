@@ -32,6 +32,18 @@ struct RootView: View {
         .fullScreenCover(item: $nav.story) { s in StoryViewer(start: s).environmentObject(nav) }
         .fullScreenCover(item: $nav.photo) { p in PhotoViewer(id: p.id) }
         .onChange(of: app.pendingInvite) { _, v in if v != nil && app.registered { nav.push(.search) } }
+        #if DEBUG
+        .onAppear {
+            // シミュレーターで画面を撮るときだけ（-debugScreen camera など）。配布版には入らない
+            switch UserDefaults.standard.string(forKey: "debugScreen") {
+            case "camera": nav.camera = CamMode(id: "today")
+            case "story": nav.camera = CamMode(id: "story")
+            case "me": nav.tab = 1
+            case "settings": nav.push(.settings)
+            default: break
+            }
+        }
+        #endif
     }
 
     @ViewBuilder

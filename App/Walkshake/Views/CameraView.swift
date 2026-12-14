@@ -121,7 +121,13 @@ struct CameraView: View {
                 .transition(.move(edge: .trailing))
             } else {
                 VStack(spacing: 0) {
-                    cameraBox
+                    GeometryReader { g in
+                        let sz = boxSize(g.size)
+                        cameraBox(sz)
+                            .position(x: g.size.width / 2, y: g.size.height / 2)
+                            .onAppear { if raw == nil { box = sz } }
+                            .onChange(of: g.size) { _, v in if raw == nil { box = boxSize(v) } }
+                    }
                     captureBar.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
                 }
             }
@@ -131,6 +137,9 @@ struct CameraView: View {
         .onAppear {
             if todayDone && mode == "today" { mode = "story" }
             cam.start()
+            #if DEBUG
+            if UserDefaults.standard.string(forKey: "debugShoot") == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { shoot() } }
+            #endif
         }
         .onDisappear { cam.stop() }
         .sheet(isPresented: $confirm) { confirmSheet }
@@ -139,13 +148,20 @@ struct CameraView: View {
 
     // MARK: - 写真の枠（.camera：角丸20）
 
-    private var cameraBox: some View {
-        let reviewToday = raw != nil && today
-        return ZStack {
+    /// 枠の大きさ：撮る前とストーリーは使える所いっぱい、今日の1枚の確認は4:5
+    private func boxSize(_ avail: CGSize) -> CGSize {
+        guard raw != nil && today else { return avail }
+        let w = min(avail.width, avail.height * 4 / 5)
+        return CGSize(width: w, height: w * 5 / 4)
+    }
+
+    private func cameraBox(_ size: CGSize) -> some View {
+        ZStack {
             if let img = shown {
                 Image(uiImage: img).resizable().scaledToFill()
+                    .frame(width: size.width, height: size.height).clipped()
             } else {
-                CameraPreview(session: cam.session)
+                CameraPreview(session: cam.session).frame(width: size.width, height: size.height)
                 if today { viewbox }
             }
             if flash { Color.white.transition(.opacity) }
@@ -181,11 +197,9 @@ struct CameraView: View {
                 }
             }
         }
-        .background(GeometryReader { g in Color.clear.onAppear { box = g.size }.onChange(of: g.size) { _, v in if raw == nil { box = v } } })
-        .frame(maxWidth: .infinity, maxHeight: reviewToday ? nil : .infinity)
-        .aspectRatio(reviewToday ? 4.0 / 5.0 : nil, contentMode: .fit)
+        .frame(width: size.width, height: size.height)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 30).onEnded { v in
             // 横にスワイプで今日の1枚／ストーリー
             guard raw == nil, abs(v.translation.width) > 45, abs(v.translation.width) > abs(v.translation.height) else { return }
@@ -357,7 +371,12 @@ struct CameraView: View {
         withAnimation(.easeOut(duration: 0.06)) { flash = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { withAnimation { flash = false } }
         let b = box
-        cam.shoot { img in
+        cam.shoot { shot in
+            var img = shot
+            #if targetEnvironment(simulator)
+            // シミュレーターにはカメラがないので、確認用の無地の画像（配布版には入らない）
+            if img == nil { img = UIGraphicsImageRenderer(size: CGSize(width: 1500, height: 2000)).image { c in UIColor.darkGray.setFill(); c.fill(CGRect(x: 0, y: 0, width: 1500, height: 2000)) } }
+            #endif
             guard let img else { toast("撮れませんでした"); return }
             // 画面に見えていた範囲（縦長の枠に合わせて左右が切れている）に合わせて切り出す
             let photoAspect = img.size.width / img.size.height
