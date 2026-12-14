@@ -30,6 +30,15 @@ jobs:
           xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999; sleep 10
           xcrun simctl io "$DEV" screenshot shots/01-home.png
           xcrun simctl terminate "$DEV" com.koshin.walkshake || true
+          xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999 -debugScreen camera -debugShoot 1 -debugLooks 1; sleep 10
+          xcrun simctl io "$DEV" screenshot shots/10-looks.png
+          xcrun simctl terminate "$DEV" com.koshin.walkshake || true
+          xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999 -debugScreen encounters; sleep 10
+          xcrun simctl io "$DEV" screenshot shots/48-encounters.png
+          xcrun simctl terminate "$DEV" com.koshin.walkshake || true
+          xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999 -debugScreen friends; sleep 10
+          xcrun simctl io "$DEV" screenshot shots/21-friends.png
+          xcrun simctl terminate "$DEV" com.koshin.walkshake || true
           xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999 -debugScreen camera; sleep 9
           xcrun simctl io "$DEV" screenshot shots/08-camera.png
           xcrun simctl terminate "$DEV" com.koshin.walkshake || true

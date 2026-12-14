@@ -153,6 +153,7 @@ struct CameraView: View {
             cam.start()
             #if DEBUG
             if UserDefaults.standard.string(forKey: "debugShoot") == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { shoot() } }
+            if UserDefaults.standard.string(forKey: "debugLooks") == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { editingLooks = true } }
             #endif
         }
         .onDisappear { cam.stop() }

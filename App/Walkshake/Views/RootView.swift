@@ -40,6 +40,8 @@ struct RootView: View {
             case "camera": nav.camera = CamMode(id: "today")
             case "story": nav.camera = CamMode(id: "story")
             case "me": nav.tab = .me
+            case "encounters": nav.tab = .encounters
+            case "friends": nav.tab = .friends
             case "settings": nav.push(.settings)
             default: break
             }
