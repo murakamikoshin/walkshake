@@ -153,10 +153,7 @@ struct CameraView: View {
                         .padding(10)
                         Spacer()
                         if raw != nil { overlayControls.padding(.bottom, 12) }
-                        else if mode == "today" && todayDone {
-                            Text("今日の投稿はもう上げた。ストーリーなら何枚でも").font(.system(size: 14, weight: .bold))
-                                .padding(.horizontal, 14).frame(height: 34).background(Capsule().fill(Color.black.opacity(0.5))).padding(.bottom, 16)
-                        }
+
                     }
                 }
                 .aspectRatio(9.0 / 16.0, contentMode: .fit)

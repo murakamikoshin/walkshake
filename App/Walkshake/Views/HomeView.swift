@@ -17,15 +17,6 @@ struct HomeView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 PermissionBanner()
-                if !app.introDismissed {
-                    HStack(alignment: .top) {
-                        Text("写真はすれ違ってから24時間だけ見られる").font(.system(size: 13, weight: .semibold))
-                        Spacer()
-                        Button { app.introDismissed = true } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .bold)) }
-                            .accessibilityLabel("閉じる")
-                    }
-                    .foregroundColor(Theme.mute).padding(.horizontal, 16).padding(.vertical, 10)
-                }
                 if app.offline && app.home == nil {
                     Text("つながらない。電波のいい所で引っ張って更新").font(.system(size: 13)).foregroundColor(Theme.mute).padding(16)
                 }
@@ -39,11 +30,7 @@ struct HomeView: View {
                         PostCard(post: p)
                         if (i + 1) % 5 == 0 && i + 1 < feed.count { AdCard() }
                     }
-                    VStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle").font(.system(size: 34, weight: .ultraLight))
-                        Text("今日の分はここまで").font(.system(size: 14, weight: .semibold))
-                    }
-                    .foregroundColor(Theme.mute).frame(maxWidth: .infinity).padding(.top, 30).padding(.bottom, 110)
+                    Color.clear.frame(height: 100)
                 }
             }
         }
@@ -51,15 +38,13 @@ struct HomeView: View {
             // BeRealと同じ：まだ投稿してない日だけ、下に大きく「撮る」を出す（撮ったら消える）
             if app.me?.todayPost == nil {
                 Button { openCamera = "today" } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "camera.fill").font(.system(size: 16, weight: .semibold))
-                        Text("今日の投稿を撮る").font(.system(size: 15, weight: .semibold))
-                    }
-                    .padding(.horizontal, 22).frame(height: 50)
-                    .background(Capsule().fill(Theme.ink)).foregroundColor(.black)
+                    Image(systemName: "camera.fill").font(.system(size: 22))
+                        .frame(width: 64, height: 64)
+                        .background(Circle().fill(Theme.ink)).foregroundColor(.black)
                     .shadow(color: .black.opacity(0.6), radius: 16, y: 6)
                 }
-                .padding(.bottom, 14)
+                .accessibilityLabel("今日の投稿を撮る")
+                .padding(.bottom, 16)
             }
         }
         .refreshable { await app.refreshAll() }
