@@ -120,16 +120,18 @@ struct CameraView: View {
                 }
                 .transition(.move(edge: .trailing))
             } else {
-                VStack(spacing: 0) {
-                    GeometryReader { g in
-                        let sz = boxSize(g.size)
-                        cameraBox(sz)
-                            .position(x: g.size.width / 2, y: g.size.height / 2)
-                            .onAppear { if raw == nil { box = sz } }
-                            .onChange(of: g.size) { _, v in if raw == nil { box = boxSize(v) } }
+                // 画面の幅いっぱい・縦は安全領域いっぱい（だいたい9割）を撮れる範囲にして、操作はその上に重ねる
+                GeometryReader { g in
+                    ZStack(alignment: .bottom) {
+                        cameraBox(g.size)
+                        captureBar.padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 14)
+                            .background(LinearGradient(colors: [.clear, Color.black.opacity(0.55)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
+                            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 20, bottomTrailingRadius: 20, style: .continuous))
                     }
-                    captureBar.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
+                    .onAppear { if raw == nil { box = g.size } }
+                    .onChange(of: g.size) { _, v in if raw == nil { box = v } }
                 }
+                .padding(.bottom, 4)
             }
         }
         .foregroundColor(.white)
@@ -148,13 +150,6 @@ struct CameraView: View {
 
     // MARK: - 写真の枠（.camera：角丸20）
 
-    /// 枠の大きさ：撮る前とストーリーは使える所いっぱい、今日の1枚の確認は4:5
-    private func boxSize(_ avail: CGSize) -> CGSize {
-        guard raw != nil && today else { return avail }
-        let w = min(avail.width, avail.height * 4 / 5)
-        return CGSize(width: w, height: w * 5 / 4)
-    }
-
     private func cameraBox(_ size: CGSize) -> some View {
         ZStack {
             if let img = shown {
@@ -162,7 +157,6 @@ struct CameraView: View {
                     .frame(width: size.width, height: size.height).clipped()
             } else {
                 CameraPreview(session: cam.session).frame(width: size.width, height: size.height)
-                if today { viewbox }
             }
             if flash { Color.white.transition(.opacity) }
             if checking { ProgressView().tint(.white) }
@@ -196,6 +190,7 @@ struct CameraView: View {
                     }
                 }
             }
+            .padding(.bottom, raw == nil ? 0 : 150)
         }
         .frame(width: size.width, height: size.height)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -371,7 +366,12 @@ struct CameraView: View {
         withAnimation(.easeOut(duration: 0.06)) { flash = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { withAnimation { flash = false } }
         let b = box
-        cam.shoot { shot in
+        #if targetEnvironment(simulator)
+        let take: (@escaping (UIImage?) -> Void) -> Void = { $0(nil) }
+        #else
+        let take = cam.shoot
+        #endif
+        take { shot in
             var img = shot
             #if targetEnvironment(simulator)
             // シミュレーターにはカメラがないので、確認用の無地の画像（配布版には入らない）
@@ -382,7 +382,7 @@ struct CameraView: View {
             let photoAspect = img.size.width / img.size.height
             let boxAspect = b.height > 0 ? b.width / b.height : 0.6
             let visible = boxAspect < photoAspect ? boxAspect / photoAspect : 1
-            let cut = img.cropped(aspect: today ? 4.0 / 5.0 : 9.0 / 16.0, visible: visible, width: 1080)
+            let cut = img.cropped(aspect: boxAspect, visible: visible, width: 1080)
             withAnimation(.easeOut(duration: 0.2)) { raw = cut; shown = cut; filter = .none }
             checking = true
             Task {
