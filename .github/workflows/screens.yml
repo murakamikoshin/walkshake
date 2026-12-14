@@ -1,0 +1,34 @@
+# シミュレーターで画面を撮る（見た目の確認用・手動で動かす）
+name: Screens
+on:
+  workflow_dispatch:
+jobs:
+  shots:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26
+        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - name: Build
+        run: |
+          brew install xcodegen && xcodegen generate
+          xcodebuild build -project Walkshake.xcodeproj -scheme Walkshake -configuration Debug -sdk iphonesimulator \
+            -derivedDataPath dd CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Shoot
+        run: |
+          set -x
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[6-7] Pro \(" | head -1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl status_bar "$DEV" override --time 18:24 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          APP=$(find dd -name "Walkshake.app" -path "*iphonesimulator*" | head -1)
+          xcrun simctl install "$DEV" "$APP"
+          mkdir -p shots
+          xcrun simctl launch "$DEV" com.koshin.walkshake; sleep 8
+          xcrun simctl io "$DEV" screenshot shots/31-welcome.png
+          xcrun simctl terminate "$DEV" com.koshin.walkshake
+          xcrun simctl launch "$DEV" com.koshin.walkshake -uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999; sleep 10
+          xcrun simctl io "$DEV" screenshot shots/01-home.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots
