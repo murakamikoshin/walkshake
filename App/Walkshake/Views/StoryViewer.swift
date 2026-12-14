@@ -136,7 +136,9 @@ struct StoryViewer: View {
                         }
                     }
                     .padding(12).background(RoundedRectangle(cornerRadius: 18).fill(Color.white))
-                    .frame(maxWidth: .infinity).padding(.horizontal, 44).padding(.bottom, 80)
+                    .frame(maxWidth: .infinity).padding(.horizontal, 44)
+                    .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 80)
+                    .allowsHitTesting(false)
                 }
             })
             HStack {
@@ -191,8 +193,8 @@ struct StoryViewer: View {
                 }
                 .padding(.horizontal, 13).padding(.top, 5)
                 Spacer(minLength: 0)
-                overlay().padding(.bottom, 0)
             }
+            overlay()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(hex: 0x111111))
