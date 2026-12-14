@@ -30,6 +30,7 @@ struct RootView: View {
         .animation(.easeOut(duration: 0.3), value: app.onboarded && app.registered)
         .fullScreenCover(item: $nav.camera) { m in CameraView(start: m.id).environmentObject(nav) }
         .fullScreenCover(item: $nav.story) { s in StoryViewer(start: s).environmentObject(nav) }
+        .fullScreenCover(item: $nav.photo) { p in PhotoViewer(id: p.id) }
         .onChange(of: app.pendingInvite) { _, v in if v != nil && app.registered { nav.push(.search) } }
     }
 
@@ -50,6 +51,7 @@ struct RootView: View {
         case .share: ShareSheetView()
         case .ad: PageScreen(title: "スポンサー") { AdCard().padding(.horizontal, -21) }
         case .activity(let id): ActivityView(postID: id)
+        case .encounters: EncountersView()
         }
     }
 }

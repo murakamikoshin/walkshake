@@ -4,7 +4,7 @@ import UIKit
 // MARK: - 画面の行き先（NavigationStack）
 
 enum Route: Hashable {
-    case notices, near, friends, search, qr, scan, settings, permission, link, edit, places, share, ad
+    case notices, near, friends, search, qr, scan, settings, permission, link, edit, places, share, ad, encounters
     case activity(String)
 }
 
@@ -15,6 +15,7 @@ final class Nav: ObservableObject {
     @Published var tab = 0
     @Published var camera: CamMode?
     @Published var story: StoryStart?
+    @Published var photo: PhotoZoom?
 
     func push(_ r: Route) { path.append(r) }
     func home() { path = []; tab = 0 }
@@ -26,6 +27,13 @@ final class Nav: ObservableObject {
 }
 
 struct CamMode: Identifiable { let id: String }
+struct PhotoZoom: Identifiable { let id: String }
+
+extension Person {
+    /// 見られるストーリー（すれ違った時点までに上げた・24時間以内。サーバーで絞ってある）
+    var visibleStories: [Post] { stories.filter { $0.kind == "story" } }
+    var hasStory: Bool { !visibleStories.isEmpty }
+}
 struct StoryStart: Identifiable { let id = UUID(); let uid: String; var own = false }
 
 // MARK: - アイコン（角丸30%）

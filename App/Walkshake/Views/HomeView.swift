@@ -8,25 +8,36 @@ struct HomeView: View {
     @EnvironmentObject var nav: Nav
 
     private var feed: [Post] { (app.home?.feed ?? []).filter { $0.kind == "today" } }
-    private var people: [Person] { (app.home?.people ?? []).sorted { ($0.friend ? 1 : 0) > ($1.friend ? 1 : 0) } }
+    /// 今日すれ違った人（投稿の有無に関係なく全員・重複なし）
+    private var met: [Person] { app.home?.people ?? [] }
+    /// ストーリー欄：見られるストーリーがある人だけ（友達が先）
+    private var storyPeople: [Person] { met.filter(\.hasStory).sorted { ($0.friend ? 1 : 0) > ($1.friend ? 1 : 0) } }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     LocationNotice()
-                    Tray(people: people)
+                    Tray(people: storyPeople)
+                    if !met.isEmpty { TodayCount(count: met.count) }
                     if app.offline && app.home == nil {
                         Nothing(icon: "swap", title: "接続できません", hint: "通信環境を確認してください。") {
                             Btn("再読み込み") { Task { await app.refreshAll() } }
                         }
-                    } else if feed.isEmpty {
+                    } else if feed.isEmpty && met.isEmpty {
+                        // すれ違い0人：今日はまだ／初めての人
                         let tomorrow = (app.me?.total ?? 0) > 0
                         Nothing(icon: tomorrow ? "sun" : "near",
                                 title: tomorrow ? "新しい一日が始まりました" : "まだ誰ともすれ違っていません",
                                 hint: tomorrow ? "すれ違いは毎朝4時に切り替わります。今日の1枚を撮ってみよう。" : "同じ時間に近くにいた人の写真が、ここに届きます。") {
                             if app.me?.todayPost == nil { Btn("今日の1枚を撮る") { nav.take(app) } }
                             Btn("友達を誘う", kind: .minor) { nav.push(.friends) }
+                        }
+                    } else if feed.isEmpty {
+                        // すれ違いはあるが、今日の1枚がまだ誰からも届いていない
+                        Nothing(icon: "near", title: "\(met.count)人とすれ違いました", hint: "今日の1枚が投稿されると、ここに並びます。") {
+                            Btn("すれ違った人を見る", kind: .minor) { nav.push(.encounters) }
+                            if app.me?.todayPost == nil { Btn("今日の1枚を撮る") { nav.take(app) } }
                         }
                     } else {
                         ForEach(Array(feed.enumerated()), id: \.element.id) { k, p in
@@ -203,12 +214,12 @@ struct PostCard: View {
                     burst = true
                 }
                 .onTapGesture {
-                    // 1回のタップはストーリーへ（ダブルタップと区別するため少し待つ）
-                    let w = DispatchWorkItem { nav.story = StoryStart(uid: post.uid) }
+                    // 1回のタップは写真を大きく（ダブルタップと区別するため少し待つ）
+                    let w = DispatchWorkItem { nav.photo = PhotoZoom(id: post.id) }
                     singleTap = w
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.27, execute: w)
                 }
-                .accessibilityLabel("\(post.name)の今日の1枚")
+                .accessibilityLabel("\(post.name)の今日の1枚。押すと大きく表示")
                 .accessibilityAddTraits(.isButton)
 
             HStack(spacing: 0) {
@@ -242,5 +253,107 @@ struct PostCard: View {
         .sheet(isPresented: $react) { ReactionSheet(current: post.reaction) { e in app.react(post, e); haptic() } }
         .sheet(isPresented: $comment) { CommentSheet(post: post) }
         .sheet(isPresented: $limit) { LimitSheet() }
+    }
+}
+
+/// 今日のすれ違い人数（ホーム上部）。押すと今日すれ違った人の一覧
+struct TodayCount: View {
+    @EnvironmentObject var nav: Nav
+    let count: Int
+    var body: some View {
+        Button { nav.push(.encounters) } label: {
+            HStack(spacing: 10) {
+                Text("今日").font(.system(size: 15, weight: .bold))
+                Text("\(count)人とすれ違った").font(.system(size: 13)).foregroundColor(Theme.quiet)
+                Spacer(minLength: 0)
+                Icon(name: "right", size: 16).foregroundColor(Theme.quiet)
+            }
+            .padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .foregroundColor(Theme.text)
+        .padding(.bottom, 4)
+        .accessibilityLabel("今日\(count)人とすれ違った。一覧を見る")
+    }
+}
+
+/// 今日すれ違った人の一覧：アイコン（ストーリーがある人は枠）・名前・すれ違った回数。時刻や場所は出さない
+struct EncountersView: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var nav: Nav
+    var body: some View {
+        let list = (app.home?.people ?? []).sorted { ($0.friend ? 1 : 0, $0.hasStory ? 1 : 0) > ($1.friend ? 1 : 0, $1.hasStory ? 1 : 0) }
+        PageScreen(title: "今日すれ違った人") {
+            Text("\(list.count)人").font(.h3)
+            if list.isEmpty {
+                Hint("今日はまだ誰ともすれ違っていません。")
+            } else {
+                Block {
+                    ForEach(list) { p in
+                        Button { if p.hasStory { nav.story = StoryStart(uid: p.uid) } } label: {
+                            HStack(spacing: 10) {
+                                Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 38)
+                                    .frame(width: 46, height: 46)
+                                    .overlay(RoundedRectangle(cornerRadius: 46 * 0.3, style: .continuous)
+                                        .strokeBorder(p.hasStory ? (p.friend ? Theme.acc : Theme.text) : .clear, lineWidth: 2))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(p.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
+                                    Text(sub(p)).font(.system(size: 13)).foregroundColor(Theme.quiet)
+                                }
+                                Spacer(minLength: 0)
+                                if p.hasStory { Icon(name: "right", size: 16).foregroundColor(Theme.quiet) }
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 55).contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle())
+                        .foregroundColor(Theme.text)
+                        .disabled(!p.hasStory)
+                        .accessibilityLabel("\(p.name)、\(sub(p))\(p.hasStory ? "、ストーリーあり" : "")")
+                    }
+                }
+            }
+        }
+        .refreshable { await app.refreshAll() }
+    }
+
+    private func sub(_ p: Person) -> String {
+        var t: [String] = []
+        if p.friend { t.append("友達") }
+        t.append(p.times <= 1 ? "初めて" : (p.times <= 3 ? "\(p.times)回目" : "4回目+"))
+        return t.joined(separator: " · ")
+    }
+}
+
+/// フィードの写真を大きく（ピンチで拡大・下にスワイプか×で閉じる）
+struct PhotoViewer: View {
+    let id: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var scale: CGFloat = 1
+    @State private var last: CGFloat = 1
+    @State private var drag: CGSize = .zero
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.opacity(1 - min(0.6, abs(drag.height) / 400)).ignoresSafeArea()
+            PostImage(id: id, aspect: 4.0 / 5.0)
+                .scaleEffect(scale)
+                .offset(drag)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .gesture(MagnificationGesture()
+                    .onChanged { v in scale = max(1, min(4, last * v)) }
+                    .onEnded { _ in last = scale; if scale < 1.05 { withAnimation(.easeOut(duration: 0.2)) { scale = 1; last = 1 } } })
+                .simultaneousGesture(DragGesture()
+                    .onChanged { v in if scale == 1 { drag = v.translation } }
+                    .onEnded { v in
+                        if scale == 1 && abs(v.translation.height) > 120 { dismiss() }
+                        else { withAnimation(.spring(response: 0.3)) { drag = .zero } }
+                    })
+                .onTapGesture(count: 2) { withAnimation(.easeOut(duration: 0.2)) { scale = scale > 1 ? 1 : 2.5; last = scale } }
+                .accessibilityLabel("写真")
+            IconButton(name: "close", label: "閉じる", tint: .white) { dismiss() }
+                .background(Circle().fill(Color.black.opacity(0.44)).frame(width: 44, height: 44))
+                .padding(13)
+        }
+        .statusBarHidden()
     }
 }

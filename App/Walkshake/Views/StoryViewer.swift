@@ -12,6 +12,7 @@ struct StoryViewer: View {
 
     enum Page: Equatable { case person(String), ad }
     @State private var pages: [Page] = []
+    @State private var ready = false
     @State private var page = 0
     @State private var item = 0
     @State private var progress: Double = 0
@@ -26,21 +27,28 @@ struct StoryViewer: View {
     private let perItem: Double = 5
     private let timer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
 
-    /// 友達を先に（ホームの横並びと同じ順）
-    private var order: [Person] { (app.home?.people ?? []).sorted { ($0.friend ? 1 : 0) > ($1.friend ? 1 : 0) } }
+    /// 見られるストーリーがある人だけ・友達を先に（ホームのストーリー欄と同じ順）
+    private var order: [Person] { (app.home?.people ?? []).filter(\.hasStory).sorted { ($0.friend ? 1 : 0) > ($1.friend ? 1 : 0) } }
 
     var body: some View {
         VStack(spacing: 0) {
-            if start.own { ownPage } else if pages.indices.contains(page) {
+            if start.own {
+                if (app.me?.stories ?? []).isEmpty { Color.black.onAppear { dismiss() } } else { ownPage }
+            } else if ready && pages.isEmpty {
+                Color.black.onAppear { dismiss() }
+            } else if pages.indices.contains(page) {
                 switch pages[page] {
                 case .ad: adPage
-                case .person(let uid): if let p = order.first(where: { $0.uid == uid }) { personPage(p) } else { Color.clear }
+                case .person(let uid):
+                    if let p = order.first(where: { $0.uid == uid }), !items(p).isEmpty { personPage(p) }
+                    else { Color.black.onAppear { skipGone() } }   // 消された・期限が切れたストーリーは飛ばす
                 }
             }
         }
         .background(Color.black.ignoresSafeArea())
         .foregroundColor(.white)
         .onAppear(perform: setup)
+        .onChange(of: app.home?.people.map(\.uid) ?? []) { _, _ in clampItem() }
         .onReceive(timer) { _ in
             guard !held, !reduceMotion, !menu, !react, !comment, !deleting else { return }
             progress += 0.05 / perItem
@@ -59,18 +67,14 @@ struct StoryViewer: View {
             out.append(.person(p.uid))
         }
         pages = out
+        ready = true
         markSeen()
     }
 
     // MARK: - 1人分
 
-    /// ストーリー。なければその人の今日の1枚
-    private func items(_ p: Person) -> [Post] {
-        let s = p.stories.filter { $0.kind == "story" }
-        if !s.isEmpty { return s }
-        if let t = app.home?.feed.first(where: { $0.uid == p.uid }) { return [t] }
-        return []
-    }
+    /// その人のストーリーだけ（今日の1枚で代わりにしない）
+    private func items(_ p: Person) -> [Post] { p.visibleStories }
 
     private func personPage(_ p: Person) -> some View {
         let list = items(p)
@@ -273,6 +277,19 @@ struct StoryViewer: View {
         return max(1, items(p).count)
     }
 
+    /// 見ている人のストーリーが消えたり減ったりしたとき
+    private func clampItem() {
+        guard !start.own, pages.indices.contains(page), case .person(let uid) = pages[page] else { return }
+        guard let p = order.first(where: { $0.uid == uid }) else { skipGone(); return }
+        let n = items(p).count
+        if n == 0 { skipGone() } else if item >= n { item = n - 1 }
+    }
+
+    private func skipGone() {
+        progress = 0
+        if page + 1 < pages.count { page += 1; item = 0; markSeen() } else { dismiss() }
+    }
+
     private func next() {
         progress = 0
         if item + 1 < currentCount() { withAnimation(.easeOut(duration: 0.15)) { item += 1 }; markSeen(); return }
@@ -297,6 +314,5 @@ struct StoryViewer: View {
         guard !start.own, pages.indices.contains(page), case .person(let uid) = pages[page], let p = order.first(where: { $0.uid == uid }) else { return }
         let list = items(p)
         if list.indices.contains(item), list[item].kind == "story" { app.seenStories.insert(list[item].id) }
-        if p.stories.isEmpty { app.seenStories.insert("p:" + p.uid + Day.today()) }
     }
 }
