@@ -91,12 +91,13 @@ struct ProfileEditView: View {
 
 /// 21 友達：IDで探す・自分のQR・QRを読む・友達を誘う／届いた申請（確認）／友達（管理）／申請中（取り消す）
 struct FriendsView: View {
+    var tabRoot = false
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
     @State private var confirm: FriendAsk?
 
     var body: some View {
-        PageScreen(title: "友達") {
+        PageScreen(title: "友達", tabRoot: tabRoot) {
             Block {
                 ItemRow(icon: "search", title: "IDで探す") { nav.push(.search) }
                 ItemRow(icon: "qr", title: "自分のQR") { nav.push(.qr) }

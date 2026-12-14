@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// 画面の土台：上の行（ロゴ・停止中・お知らせ・設定）／中身（ホームか自分）／下のタブ（ホーム・＋・自分）
+/// 画面の土台：上の行（ロゴ・停止中・お知らせ・設定）／中身／下の5つの操作
 struct RootView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var app: AppModel
     @StateObject private var nav = Nav()
 
@@ -26,10 +27,10 @@ struct RootView: View {
         }
         .environmentObject(nav)
         .foregroundColor(Theme.text)
-        .animation(.easeOut(duration: 0.25), value: app.showReveal)
-        .animation(.easeOut(duration: 0.3), value: app.onboarded && app.registered)
-        .fullScreenCover(item: $nav.camera) { m in CameraView(start: m.id).environmentObject(nav) }
-        .fullScreenCover(item: $nav.story) { s in StoryViewer(start: s).environmentObject(nav) }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: app.showReveal)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: app.onboarded && app.registered)
+        .fullScreenCover(item: $nav.camera) { m in CameraView(start: m.id).environmentObject(nav).overlay { ToastLayer() } }
+        .fullScreenCover(item: $nav.story) { s in StoryViewer(start: s).environmentObject(nav).overlay { ToastLayer() } }
         .fullScreenCover(item: $nav.photo) { p in PhotoViewer(id: p.id) }
         .onChange(of: app.pendingInvite) { _, v in if v != nil && app.registered { nav.push(.search) } }
         #if DEBUG
@@ -38,7 +39,7 @@ struct RootView: View {
             switch UserDefaults.standard.string(forKey: "debugScreen") {
             case "camera": nav.camera = CamMode(id: "today")
             case "story": nav.camera = CamMode(id: "story")
-            case "me": nav.tab = 1
+            case "me": nav.tab = .me
             case "settings": nav.push(.settings)
             default: break
             }
@@ -63,21 +64,27 @@ struct RootView: View {
         case .share: ShareSheetView()
         case .ad: PageScreen(title: "スポンサー") { AdCard().padding(.horizontal, -21) }
         case .activity(let id): ActivityView(postID: id)
-        case .encounters: EncountersView()
         }
     }
 }
 
-/// ホームと自分（タブ）
+/// 撮影はどのタブからも開ける。キャンセル時に元の画面を保つ。
 struct MainTabs: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
 
     var body: some View {
         VStack(spacing: 0) {
-            TopBar(me: nav.tab == 1)
-            ZStack {
-                if nav.tab == 0 { HomeView() } else { MeView() }
+            if nav.tab == .home || nav.tab == .me {
+                TopBar(me: nav.tab == .me)
+            }
+            Group {
+                switch nav.tab {
+                case .home: HomeView()
+                case .encounters: EncountersView()
+                case .friends: FriendsView(tabRoot: true)
+                case .me: MeView()
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             TabBar()
@@ -121,34 +128,59 @@ struct TopBar: View {
     }
 }
 
-/// 下のタブ：ホーム・＋・自分（高さ54・上に線）
+/// タブの選択中は白。中央はタブを切り替えない撮影アクション。
 struct TabBar: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
 
     var body: some View {
         HStack(spacing: 0) {
-            Button { nav.home() } label: {
-                Icon(name: nav.tab == 0 ? "home.fill" : "home", size: 25).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-            }
-            .accessibilityLabel("ホーム")
+            tab(.home, "ホーム", icon: nav.tab == .home ? "home.fill" : "home")
+            tab(.encounters, "すれ違い", icon: "near")
             Button { nav.take(app) } label: {
-                Icon(name: "add", size: 25).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-            }
-            .accessibilityLabel("撮る")
-            Button { nav.me() } label: {
-                Group {
-                    if nav.tab == 1 { Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 27) }
-                    else { Icon(name: "me", size: 25) }
+                VStack(spacing: 3) {
+                    Icon(name: "camera", size: 22)
+                        .foregroundColor(Theme.bg)
+                        .frame(width: 44, height: 32)
+                        .background(Theme.text, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    Text("撮る").font(.caption2.weight(.semibold))
                 }
-                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
             }
-            .accessibilityLabel("自分")
+            .accessibilityHint(app.me?.currentPost() == nil ? "今日の1枚を撮影" : "ストーリーを撮影")
+            tab(.friends, "友達", icon: "group", badge: !(app.me?.requests.isEmpty ?? true))
+            tab(.me, "自分", icon: "me")
         }
         .buttonStyle(PressStyle())
         .foregroundColor(Theme.text)
-        .frame(height: 54)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .frame(minHeight: 60)
         .background(Theme.bg.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(Theme.tabLine).frame(height: 1) }
+    }
+
+    private func tab(_ destination: MainTab, _ title: String, icon: String, badge: Bool = false) -> some View {
+        let selected = nav.tab == destination
+        return Button { nav.select(destination) } label: {
+            VStack(spacing: 4) {
+                Group {
+                    if selected && destination == .me {
+                        Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 25)
+                    } else {
+                        Icon(name: icon, size: 24)
+                    }
+                }
+                .frame(width: 28, height: 28)
+                .overlay(alignment: .topTrailing) {
+                    if badge { Circle().fill(Theme.red).frame(width: 7, height: 7) }
+                }
+                Text(title).font(.caption2.weight(selected ? .bold : .medium))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundColor(selected ? Theme.text : Theme.quiet)
+            .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
+        }
+        .accessibilityLabel(badge ? "\(title)、申請あり" : title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

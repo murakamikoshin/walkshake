@@ -276,7 +276,11 @@ async function home(env, me, nodelay) {
 
 async function me(env, prof) {
   const now = Math.floor(Date.now() / 1000), today = dayOf(now), uid = prof.uid;
-  const [tot, todayN, prefs, cal, stories, fr, likes, todayPost] = await env.DB.batch([
+  // 朝4時区切りの日付から同じ日付を作る。存在しない日（2月31日など）はヒットしない。
+  const [year, month, day] = today.split("-");
+  const monthAgo = month === "01" ? `${Number(year) - 1}-12-${day}` : `${year}-${String(Number(month) - 1).padStart(2, "0")}-${day}`;
+  const yearAgo = `${Number(year) - 1}-${month}-${day}`;
+  const [tot, todayN, prefs, cal, stories, fr, likes, todayPost, memories] = await env.DB.batch([
     env.DB.prepare(`SELECT count(DISTINCT b) AS n, count(*) AS rows FROM enc WHERE a = ?1`).bind(uid),
     env.DB.prepare(`SELECT count(DISTINCT b) AS n FROM enc WHERE a = ?1 AND day = ?2`).bind(uid, today),
     env.DB.prepare(`SELECT p.pref AS pref, count(DISTINCT e.b) AS n FROM enc e JOIN profiles p ON p.uid = e.b WHERE e.a = ?1 AND p.pref != '' GROUP BY p.pref ORDER BY n DESC`).bind(uid),
@@ -285,6 +289,9 @@ async function me(env, prof) {
     env.DB.prepare(`SELECT f.a, f.b, f.status, p.name, p.handle, p.iconv, p.uid FROM friends f JOIN profiles p ON p.uid = (CASE WHEN f.a = ?1 THEN f.b ELSE f.a END) WHERE f.a = ?1 OR f.b = ?1`).bind(uid),
     env.DB.prepare(`SELECT count(*) AS n FROM likes l JOIN posts p ON p.id = l.post WHERE l.owner = ?1 AND p.day = ?2`).bind(uid, today),
     env.DB.prepare(`SELECT id, created FROM posts WHERE uid = ?1 AND kind = 'today' AND day = ?2 AND deleted = 0`).bind(uid, today),
+    // 本人用。プロフィールのカレンダーの期間や他の人のフィードは変えない。
+    env.DB.prepare(`SELECT id, day FROM posts WHERE uid = ?1 AND kind = 'today' AND deleted = 0 AND hidden = 0
+                    AND day IN (?2, ?3, ?4, ?5) ORDER BY day DESC`).bind(uid, dayOf(now - DAY), dayOf(now - 7 * DAY), monthAgo, yearAgo),
   ]);
   const friends = [], requests = [], sent = [];
   for (const r of fr.results) {
@@ -295,6 +302,7 @@ async function me(env, prof) {
     profile: { uid, name: prof.name, handle: prof.handle, pref: prof.pref, country: prof.country, birthyear: prof.birthyear, searchable: !!prof.searchable, iconv: prof.iconv },
     total: tot.results[0]?.n || 0, today: todayN.results[0]?.n || 0, prefs: prefs.results,
     countries: 1, likesToday: likes.results[0]?.n || 0,
+    memories: memories.results,
     calendar: cal.results, stories: stories.results.map((s) => ({ id: s.id, created: s.created, poll: s.poll_a ? { a: s.poll_a, b: s.poll_b } : null })),
     todayPost: todayPost.results[0] || null, friends, requests, sent, now,
     email: (await env.DB.prepare(`SELECT email FROM emails WHERE uid = ?1`).bind(uid).first())?.email || null,

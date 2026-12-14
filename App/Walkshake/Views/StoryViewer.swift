@@ -47,6 +47,7 @@ struct StoryViewer: View {
         }
         .background(Color.black.ignoresSafeArea())
         .foregroundColor(.white)
+        .swipeBack()
         .onAppear(perform: setup)
         .onChange(of: app.home?.people.map(\.uid) ?? []) { _, _ in clampItem() }
         .onReceive(timer) { _ in

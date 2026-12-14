@@ -5,6 +5,7 @@ import CoreBluetooth
 /// 04 近くの人と：同じ画面を開いている人と、見つけたそばからすれ違う（自動で友達にはならない）
 /// 45 近くの人の検出不可：ローカルネットワークやBluetoothが使えないとき
 struct NearbyView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
     @Environment(\.dismiss) private var dismiss
@@ -50,8 +51,8 @@ struct NearbyView: View {
             Circle()
                 .fill(RadialGradient(colors: [Color(hex: 0x9FFFC3, alpha: 0.16), .clear], center: .center, startRadius: 0, endRadius: d / 2))
                 .frame(width: d, height: d)
-                .scaleEffect(ping ? 1.3 : 0.1).opacity(ping ? 0 : 1)
-                .animation(.easeOut(duration: 2).repeatForever(autoreverses: false), value: ping)
+                .scaleEffect(reduceMotion ? 1 : (ping ? 1.3 : 0.1)).opacity(!reduceMotion && ping ? 0 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 2).repeatForever(autoreverses: false), value: ping)
             Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 77)
             ForEach(Array(found.prefix(4).enumerated()), id: \.element.uid) { i, f in
                 FoundFace(uid: f.uid, name: f.name, offset: Self.spot(i, d))

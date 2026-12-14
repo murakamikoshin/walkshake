@@ -95,7 +95,7 @@ struct Btn<Label: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) { label() }
-                .font(.system(size: 15, weight: .semibold))
+                .font(.callout.weight(.semibold))
                 .frame(maxWidth: .infinity).frame(minHeight: 49)
                 .padding(.horizontal, 14)
                 .foregroundColor(fg)
@@ -130,10 +130,15 @@ extension Btn where Label == Text {
     }
 }
 
-/// 押している間だけ薄くする（button:active { opacity: .68 }）
+/// 押した状態と無効状態を区別。動きを減らす設定では明度だけを変える。
 struct PressStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.68 : 1)
+        configuration.label
+            .opacity(!enabled ? 0.46 : (configuration.isPressed ? 0.72 : 1))
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.975 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: configuration.isPressed ? 0.09 : 0.16), value: configuration.isPressed)
     }
 }
 
@@ -168,17 +173,15 @@ struct SecondaryButton: View {
 // MARK: - 文字
 
 extension Font {
-    /// h2：27px・字間 -0.045em
-    static let h2 = Font.system(size: 27, weight: .bold)
-    /// h3：18px
-    static let h3 = Font.system(size: 18, weight: .bold)
+    static let h2 = Font.title.bold()
+    static let h3 = Font.headline.bold()
 }
 
 struct H2: View {
     let text: String
     init(_ t: String) { text = t }
     var body: some View {
-        Text(text).font(.h2).kerning(-1.2).lineSpacing(27 * 0.4 - 6).foregroundColor(Theme.text).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.h2).kerning(-0.8).lineSpacing(5).accessibilityAddTraits(.isHeader).foregroundColor(Theme.text).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -187,7 +190,7 @@ struct Hint: View {
     let text: String
     init(_ t: String) { text = t }
     var body: some View {
-        Text(text).font(.system(size: 14)).lineSpacing(14 * 0.7 - 3).foregroundColor(Theme.quiet).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.subheadline).lineSpacing(14 * 0.7 - 3).foregroundColor(Theme.quiet).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -196,7 +199,7 @@ struct Small: View {
     let text: String
     init(_ t: String) { text = t }
     var body: some View {
-        Text(text).font(.system(size: 13)).foregroundColor(Theme.quiet)
+        Text(text).font(.footnote).foregroundColor(Theme.quiet)
     }
 }
 
@@ -216,7 +219,8 @@ struct NavLine<Trailing: View>: View {
                 Spacer()
                 trailing()
             }
-            Text(title).font(.system(size: 16, weight: .bold)).lineLimit(1).frame(maxWidth: 240)
+            Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.78)
+                .frame(maxWidth: 240).padding(.horizontal, 55).allowsHitTesting(false).accessibilityAddTraits(.isHeader)
         }
         .padding(.horizontal, 9).frame(height: 52)
         .foregroundColor(Theme.text)
@@ -234,12 +238,19 @@ struct PageScreen<Content: View, Bottom: View>: View {
     let title: String
     var onBack: (() -> Void)?
     var scroll = true
+    var tabRoot = false
     @ViewBuilder let content: () -> Content
     @ViewBuilder var bottom: () -> Bottom
 
     var body: some View {
         VStack(spacing: 0) {
-            NavLine(title, onBack: onBack)
+            if tabRoot {
+                Text(title).font(.h3)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .accessibilityAddTraits(.isHeader)
+            } else {
+                NavLine(title, onBack: onBack)
+            }
             if scroll {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 14) { content() }
@@ -257,12 +268,13 @@ struct PageScreen<Content: View, Bottom: View>: View {
         .background(Theme.bg.ignoresSafeArea())
         .foregroundColor(Theme.text)
         .toolbar(.hidden, for: .navigationBar)
+        .swipeBack(enabled: !tabRoot, onBack: onBack)
     }
 }
 
 extension PageScreen where Bottom == EmptyView {
-    init(title: String, onBack: (() -> Void)? = nil, scroll: Bool = true, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title; self.onBack = onBack; self.scroll = scroll; self.content = content; self.bottom = { EmptyView() }
+    init(title: String, onBack: (() -> Void)? = nil, scroll: Bool = true, tabRoot: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title; self.onBack = onBack; self.scroll = scroll; self.tabRoot = tabRoot; self.content = content; self.bottom = { EmptyView() }
     }
 }
 
@@ -293,7 +305,7 @@ struct DividedLayout: _VariadicView_MultiViewRoot {
 struct BlockTitle: View {
     let text: String
     init(_ t: String) { text = t }
-    var body: some View { Text(text).font(.system(size: 15, weight: .bold)).foregroundColor(Theme.text).padding(.top, 8) }
+    var body: some View { Text(text).font(.callout.bold()).foregroundColor(Theme.text).padding(.top, 8) }
 }
 
 /// .item：アイコン・文字・補足・右向き矢印
@@ -308,8 +320,8 @@ struct ItemRow: View {
             HStack(spacing: 10) {
                 if let i = icon { Icon(name: i, size: 21) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 14, weight: .semibold))
-                    if let s = sub { Text(s).font(.system(size: 13)).foregroundColor(Theme.quiet) }
+                    Text(title).font(.subheadline.weight(.semibold))
+                    if let s = sub { Text(s).font(.footnote).foregroundColor(Theme.quiet) }
                 }
                 Spacer(minLength: 0)
                 if chevron { Icon(name: "right", size: 16) }
@@ -332,8 +344,8 @@ struct PersonRow<Trailing: View>: View {
         HStack(spacing: 10) {
             Avatar(uid: uid, name: name, iconv: iconv, size: 42)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.system(size: 14, weight: .bold)).lineLimit(1)
-                Text(sub).font(.system(size: 13)).foregroundColor(Theme.quiet).lineLimit(1)
+                Text(name).font(.subheadline.bold()).lineLimit(1)
+                Text(sub).font(.footnote).foregroundColor(Theme.quiet).lineLimit(2)
             }
             Spacer(minLength: 0)
             trailing()
@@ -350,7 +362,7 @@ struct SettingSwitch: View {
     var body: some View {
         Button { withAnimation(.easeOut(duration: 0.18)) { on.toggle() } } label: {
             HStack {
-                Text(title).font(.system(size: 14, weight: .semibold))
+                Text(title).font(.subheadline.weight(.semibold))
                 Spacer()
                 ZStack(alignment: on ? .trailing : .leading) {
                     Capsule().fill(on ? Theme.toggleOn : Theme.toggleOff).frame(width: 47, height: 28)
@@ -377,8 +389,8 @@ struct LabeledField: View {
     var ascii = false
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.system(size: 13, weight: .medium)).foregroundColor(Theme.label)
-            FieldBox(text: $text, placeholder: placeholder, keyboard: keyboard, ascii: ascii)
+            Text(label).font(.footnote.weight(.medium)).foregroundColor(Theme.label)
+            FieldBox(text: $text, placeholder: placeholder, keyboard: keyboard, ascii: ascii).accessibilityLabel(label)
         }
     }
 }
@@ -390,13 +402,16 @@ struct FieldBox: View {
     var ascii = false
     var center = false
     var fill: Color = Theme.field
+    @FocusState private var focused: Bool
     var body: some View {
-        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(Color(white: 0.45)))
-            .font(.system(size: 16)).multilineTextAlignment(center ? .center : .leading)
+        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(Theme.quiet))
+            .focused($focused).tint(Theme.acc)
+            .font(.body).multilineTextAlignment(center ? .center : .leading)
             .keyboardType(keyboard)
             .textInputAutocapitalization(ascii ? .never : .sentences).autocorrectionDisabled(ascii)
             .padding(.horizontal, 15).frame(minHeight: 52)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(focused ? Theme.acc : .clear, lineWidth: 1.5).allowsHitTesting(false))
             .foregroundColor(.white)
     }
 }
@@ -409,12 +424,12 @@ struct SelectBox<T: Hashable>: View {
     let title: (T) -> String
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.system(size: 13, weight: .medium)).foregroundColor(Theme.label)
+            Text(label).font(.footnote.weight(.medium)).foregroundColor(Theme.label)
             Menu {
                 Picker(label, selection: $value) { ForEach(options, id: \.self) { Text(title($0)).tag($0) } }
             } label: {
                 HStack {
-                    Text(title(value)).font(.system(size: 16)).foregroundColor(.white)
+                    Text(title(value)).font(.body).foregroundColor(.white)
                     Spacer()
                     Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
                 }
@@ -426,7 +441,7 @@ struct SelectBox<T: Hashable>: View {
 }
 
 /// .art：角丸26の絵の枠。真ん中に56のアイコン。
-/// デザイン案の写真は紹介動画用の素材なので、アプリには入れず枠と記号だけにしている
+/// 許可などの案内には枠と記号だけを表示する。
 struct Art<Inner: View>: View {
     var icon: String
     var height: CGFloat = 250
@@ -496,24 +511,27 @@ final class Toaster: ObservableObject {
     private var task: Task<Void, Never>?
     func show(_ t: String) {
         task?.cancel()
+        UIAccessibility.post(notification: .announcement, argument: t)
         withAnimation(.easeOut(duration: 0.2)) { text = t }
         task = Task { try? await Task.sleep(nanoseconds: 2_300_000_000); if !Task.isCancelled { withAnimation { text = nil } } }
     }
 }
 
 struct ToastLayer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var t = Toaster.shared
     var body: some View {
         VStack {
             Spacer()
             if let s = t.text {
-                Text(s).font(.system(size: 14, weight: .semibold)).foregroundColor(Color(hex: 0x121212))
+                Text(s).font(.subheadline.weight(.semibold)).foregroundColor(Color(hex: 0x121212))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 21).padding(.vertical, 11)
                     .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(hex: 0xF9FAF9)))
                     .shadow(color: .black.opacity(0.4), radius: 10, y: 3)
                     .padding(.bottom, 90)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .padding(.horizontal, 16)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
             }
         }
         .allowsHitTesting(false)

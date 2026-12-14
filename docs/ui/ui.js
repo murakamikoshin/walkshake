@@ -60,20 +60,20 @@ const groups = [
       [
         'camera',
         '今日の1枚',
-        '中央の明るい範囲が投稿になる4:5の写真。左下のサムネイルでサンプルを切り替えられます。',
+        '画面いっぱいに写真を表示し、操作は写真に重ねます。左下のサムネイルでサンプルを切り替えられます。',
         'review,storyCam,denied',
       ],
       [
         'review',
         '撮影後の確認',
-        '公開範囲と撮り直しを手の届く位置に。今日の1枚は確定前に一度確認します。',
-        'confirm,face,textWarn',
+        '「フィルター」から60種類の加工と強さを選べます。今日の1枚は確定前に一度確認します。',
+        'looks,confirm,face,textWarn',
       ],
       ['confirm', '投稿の確定', '1日1回の制限と変更できないことを送信前に伝えます。', 'posted,failed'],
       [
         'posted',
         '投稿済み',
-        '下の＋からストーリーが開きます。自分の投稿と反応は「自分」から。',
+        '下の「撮る」からストーリーが開きます。自分の投稿と反応は「自分」から。',
         'storyCam,me',
       ],
       [
@@ -237,8 +237,8 @@ const groups = [
       [
         'empty',
         '最初のすれ違いの前',
-        '写真を撮る、友達を誘う、近くの人と試す。空のフィードから最初の行動へ。',
-        'camera,near,friends',
+        '夕方のホームです。今日の1枚を撮って投稿すると、同じ位置に自分の写真が表示されます。',
+        'journal,tomorrow,daytime,evening',
       ],
       ['offline', 'オフライン', '再読み込みでフィードに戻れます。', 'home,failed'],
       [
@@ -267,6 +267,41 @@ const groups = [
         'review,posted',
       ],
       ['ad', 'スポンサー枠', '投稿との区別を明示。実広告の配信や計測は行いません。', 'home,story'],
+    ],
+  ],
+  [
+    'すれ違いと自分の写真',
+    [
+      [
+        'encounters',
+        '今日すれ違った人',
+        '投稿していない人も人数に含みます。枠のある人を押すとストーリーが開きます。',
+        'empty,home,friends',
+      ],
+      [
+        'journal',
+        '自分の今日の1枚',
+        '撮影後のホームです。自分の写真をタップして拡大できます。振り返りは本人にだけ表示します。',
+        'empty,daytime,tomorrow,evening',
+      ],
+      [
+        'daytime',
+        '昼のホーム',
+        'すれ違いも友達の投稿もない日に表示します。撮影後はここに自分の写真が入ります。',
+        'tomorrow,empty,evening,journal',
+      ],
+      [
+        'evening',
+        '夜のホーム',
+        '夜は街の灯りを背景に。下の3つのボタンからストーリー撮影、近くの人の検出、招待へ進めます。',
+        'tomorrow,daytime,empty,journal',
+      ],
+      [
+        'looks',
+        'フィルター',
+        '10系統から選んで強さを調整。写真を長押しすると原画に戻ります。色味はブラウザでの近似です。',
+        'review,storyCam,journal',
+      ],
     ],
   ],
 ];
@@ -310,6 +345,7 @@ function initial() {
     avatar: 'aoi',
     selected: 0,
     picture: 'tail',
+    edit: defaults(),
     scope: false,
     post: null,
     myStory: null,
@@ -381,15 +417,22 @@ const paths = {
   poll: 'M4 20V9M12 20V4M20 20v-6',
   swap: 'M5 11a7.5 7.5 0 0 1 13-4l2 2V4m0 5h-5M19 13a7.5 7.5 0 0 1-13 4l-2-2v5m0-5h5',
   grid: 'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z',
+  filters:
+    'M18 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0M13 15a6 6 0 1 1-12 0 6 6 0 0 1 12 0M23 15a6 6 0 1 1-12 0 6 6 0 0 1 12 0',
   clock: 'M12 22a10 10 0 1 1 .01 0M12 6v6l4 2',
 };
 const icon = (n, w = 23, fill = false) =>
   `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="${n === 'dots' ? 3.5 : 1.75}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[n]}"/></svg>`;
 const imageURL = (id) => `assets/${id}.webp`;
-const photo = (id, cls = '', alt = '') => `<img class="${cls}" alt="${alt}" src="${imageURL(id)}">`;
+const photo = (id, cls = '', alt = '') => {
+  const saved = state.edits?.[id];
+  if (saved)
+    return `<span class="edited ${cls}" role="img" aria-label="${alt || '投稿した写真'}">${painted(saved.src, saved.edit)}</span>`;
+  return `<img class="${cls}" alt="${alt}" src="${imageURL(id)}">`;
+};
 const avatar = (id, w = 38) =>
   id
-    ? `<img class="avatar" width="${w}" height="${w}" src="${imageURL(id)}" alt="">`
+    ? `<img class="avatar" width="${w}" height="${w}" src="${imageURL(state.edits?.[id]?.src || id)}" alt="">`
     : `<span style="display:grid;place-items:center;width:${w}px;height:${w}px;background:#424853" class="avatar">${escapeText([...state.name][0])}</span>`;
 const btn = (a, s, c = 'btn', label = '') =>
   `<button type="button" data-do="${a}" class="${c}" ${label ? 'aria-label="' + label + '"' : ''}>${s}</button>`;
@@ -415,8 +458,120 @@ const picker = (s, key, values, current) =>
 function topBar(me = false) {
   return `<div class="navline">${logo}${flex}${state.pause ? btn('resume', '停止中', 'small hit') : ''}${btn('notice', icon('bell') + (!state.read ? '<small></small>' : ''), 'icon', 'お知らせ')}${me ? ib('settings', 'menu', '設定') : ''}</div>`;
 }
-function tabs(me = false) {
-  return `<div class="tabs">${ib('home', 'home', 'ホーム', 25, !me)}${ib('take', 'add', '撮る', 25)}${me ? btn('me', avatar(state.avatar, 27), 'icon', '自分') : ib('me', 'me', '自分', 25)}</div>`;
+function tabs(active = 'home') {
+  const tab = (target, title, symbol, badge = false) =>
+    btn(
+      target,
+      '<span>' + symbol + (badge ? '<i></i>' : '') + '</span>' + title,
+      'tab' + (active === target ? ' selected' : ''),
+      title,
+    );
+  return (
+    '<nav class="tabs" aria-label="メイン">' +
+    tab('home', 'ホーム', icon('home', 24, active === 'home')) +
+    tab('encounters', 'すれ違い', icon('near', 24)) +
+    tab('take', '撮る', icon('camera', 22)) +
+    tab('friendsTab', '友達', icon('group', 24), state.requested.length > 0) +
+    tab('me', '自分', active === 'me' ? avatar(state.avatar, 25) : icon('me', 24)) +
+    '</nav>'
+  );
+}
+const tabPage = (key, title, content) =>
+  '<h3 class="rootTitle">' + title + '</h3><div class="scroll wrap">' + content + '</div>' + tabs(key);
+
+const covers = {
+  tomorrow: ['morning', '07:11'],
+  daytime: ['street', '13:10'],
+  empty: ['sky', '18:24'],
+  evening: ['rain', '21:16'],
+  journal: ['sky', '18:24'],
+};
+function journal() {
+  const cover = covers[state.cover || 'empty'][0];
+  const shortcut = (action, n, label) => btn(action, '<span>' + icon(n, 22) + '</span>' + label, '');
+  const today = state.post
+    ? btn('zoom:' + state.post, photo(state.post), 'myPhoto', '今日の1枚を拡大') +
+      '<div class="journalCaption"><b>今日の1枚</b>' +
+      flex +
+      btn('detail:' + state.post, '反応を見る' + icon('right', 16), 'row hit') +
+      '</div>'
+    : photo(cover, 'scenery') +
+      '<div class="journalCTA"><h2>今日は、どこへ行こう。</h2>' +
+      btn('camera', icon('camera', 21) + '今日の1枚を撮る') +
+      '</div>';
+  const memory = state.memories
+    ? '<section class="memories"><h3>あの日の写真</h3><div>' +
+      [
+        ['coffee', '1週間前'],
+        ['cross', '1か月前'],
+        ['eye', '1年前'],
+      ]
+        .map(([src, title]) => btn('zoom:' + src, photo(src) + title, '', title + 'の写真を拡大'))
+        .join('') +
+      '</div></section>'
+    : '';
+  return (
+    '<section class="journal"><div class="row journalDate"><b>12月15日（火）</b>' +
+    flex +
+    btn('encounters', 'すれ違い 0人' + icon('right', 15), 'small row hit') +
+    '</div>' +
+    '<div class="journalHero">' +
+    today +
+    '</div><div class="shortcuts">' +
+    shortcut('storyCam', 'plus', 'ストーリー') +
+    shortcut('near', 'near', '近くの人と') +
+    shortcut('invite', 'share', '友達を誘う') +
+    '</div>' +
+    memory +
+    '</section>'
+  );
+}
+function encounters() {
+  const ids = state.noEncounters ? [] : storyOrder();
+  const rows = ids
+    .map((i) =>
+      btn(
+        'watch:' + i,
+        '<span class="encounterRing ' +
+          (friend(i) ? 'friend' : '') +
+          '">' +
+          avatar(people[i][0], 38) +
+          '</span><span class="grow">' +
+          people[i][1] +
+          '<small>' +
+          (friend(i) ? '友達 · ' : '') +
+          (i === 0 ? '2回目' : '初めて') +
+          '</small></span>' +
+          icon('right', 16),
+        'row item',
+      ),
+    )
+    .join('');
+  const extra = !state.noEncounters && !state.hide[3] ? person(3, '初めて', '') : '';
+  return tabPage(
+    'encounters',
+    '今日すれ違った人',
+    '<h3>' +
+      (ids.length + Number(!!extra)) +
+      '人</h3>' +
+      gap +
+      (ids.length || extra
+        ? '<div class="block">' + rows + extra + '</div>'
+        : art('cross', 'near') +
+          '<p class="hint">今日すれ違った人がここに並びます。近くに友達がいたら、二人で試せます。</p>' +
+          gap +
+          btn('near', '近くの人と')),
+  );
+}
+function zoom(file) {
+  $('screen').insertAdjacentHTML(
+    'beforeend',
+    '<div id="modal" role="dialog" aria-modal="true" class="zoomPhoto">' +
+      photo(file, '', '写真の拡大表示') +
+      ib('dismiss', 'close', '閉じる') +
+      '</div>',
+  );
+  $('modal').querySelector('button').focus({ preventScroll: true });
 }
 function tray(ids) {
   return (
@@ -457,21 +612,49 @@ function post(i) {
  <div class="action">${love(i)}${react(i)}${f ? ib('reply:' + i, 'chat', 'コメント') : ''}${flex}${btn('limit', icon(f ? 'group' : 'moon', 15) + (f ? '友達' : '今日だけ'), 'time')}</div></article>`;
 }
 function feed(key) {
-  const empty = state.noEncounters || ['tomorrow', 'empty'].includes(key),
-    offline = key === 'offline';
+  const offline = key === 'offline';
   const ids = (
-    empty || offline ? [] : ['friendPost', 'comment'].includes(key) ? [1] : [0, 1, 2, 3, 4, 5]
+    offline
+      ? []
+      : ['friendPost', 'comment'].includes(key) || state.hasFriendPost
+        ? [1]
+        : state.noEncounters
+          ? []
+          : state.onlySora
+            ? [3]
+            : [0, 1, 2, 3, 4, 5]
   ).filter((i) => !state.hide[i]);
-  let list = ids.map((i, k) => post(i) + (k === 4 && ids.length > 5 ? ad() : '')).join('');
-  if (!list)
-    list = `<div class="nothing">${icon(offline ? 'swap' : key === 'tomorrow' ? 'sun' : 'near', 42)}<h3>${offline ? '接続できません' : key === 'tomorrow' ? '新しい一日が始まりました' : 'まだ誰ともすれ違っていません'}</h3><p class="hint">${offline ? '通信環境を確認してください。' : key === 'tomorrow' ? 'すれ違いは毎朝4時に切り替わります。今日の1枚を撮ってみよう。' : '同じ時間に近くにいた人の写真が、ここに届きます。'}</p>${offline ? btn('home', '再読み込み') : btn('camera', '今日の1枚を撮る') + btn('friends', '友達を誘う', 'minor')}</div>`;
+  const empty = !offline && !ids.length;
+  const list = offline
+    ? '<div class="nothing">' +
+      icon('swap', 42) +
+      '<h3>接続できません</h3><p class="hint">通信環境を確認してください。</p>' +
+      btn('home', '再読み込み') +
+      '</div>'
+    : empty
+      ? journal()
+      : ids.map((i, k) => post(i) + (k === 4 && ids.length > 5 ? ad() : '')).join('');
+  const met = state.noEncounters || offline ? [] : metOrder();
+  const rail =
+    tray(met.filter((i) => i !== 3)) +
+    (met.length
+      ? btn(
+          'encounters',
+          '<b>今日</b><span class="small">' +
+            met.length +
+            '人とすれ違った</span>' +
+            flex +
+            icon('right', 16),
+          'todayCount row full',
+        )
+      : '');
   return (
     topBar() +
     '<div class="scroll">' +
     (!state.loc && !state.pause
       ? '<div class="notice">位置情報がオフです。' + btn('permission', '設定を確認', 'push') + '</div>'
       : '') +
-    tray(ids.slice().sort((a, b) => Number(friend(b)) - Number(friend(a)))) +
+    (empty || offline ? '' : rail) +
     list +
     '</div>' +
     (!state.post && ids.length
@@ -496,11 +679,13 @@ function summary() {
     .join('');
   return `<div class="column page scroll">${flex}<div class="people">${faces}</div><h2>新しいすれ違い</h2><div><b class="big" id="count">4</b>　人</div><p class="dim">これまで 428人</p>${flex}<div class="btns">${btn('share', 'シェア', 'minor')}${btn('home', '写真を見る')}</div></div>`;
 }
-function storyOrder() {
-  return people
-    .map((_, i) => i)
+function metOrder() {
+  return (state.onlySora ? [3] : people.map((_, i) => i))
     .filter((i) => !state.hide[i])
     .sort((a, b) => Number(friend(b)) - Number(friend(a)));
+}
+function storyOrder() {
+  return metOrder().filter((i) => i !== 3);
 }
 function story() {
   const i = state.selected,
@@ -524,17 +709,26 @@ function camera(review = false) {
     : state.warning
       ? '名札や住所などの文字を確認してください。'
       : '';
-  const frame = today && !review ? '<div class="viewbox"></div>' : '';
+  const current = looks[state.edit.index];
   const switcher =
     btn('mode:today', '今日の1枚', today ? 'active' : '') +
     btn('mode:story', 'ストーリー', !today ? 'active' : '');
-  return `<section class="camera" style="${review && today ? 'flex:none;width:min(100%,54dvh);max-height:68%;aspect-ratio:4/5;align-self:center;margin:auto 0' : ''}">${photo(state.picture)}
- ${frame}<header class="row">${btn(review ? 'retake' : 'closeCam', icon('close'), 'round', '閉じる')}${flex}${btn('scope', icon(state.scope ? 'group' : 'eye', 18) + '　' + (state.scope ? '友達だけ' : 'みんな'), 'scope')}</header>
+  return `<section class="camera">${painted(state.picture, state.edit)}
+ <header class="row">${btn(review ? 'retake' : 'closeCam', icon('close'), 'round', '閉じる')}${flex}${btn('scope', icon(state.scope ? 'group' : 'eye', 18) + '　' + (state.scope ? '友達だけ' : 'みんな'), 'scope')}</header>
  ${flex}${review && sticker ? '<span class="sticker">' + sticker + '</span>' : ''}
- ${review && !today ? btn('poll', icon('poll', 18) + '　' + (state.addPoll ? '投票を編集' : '投票を追加'), 'scope sticker') : ''}</section>
+ ${review && !today ? btn('poll', icon('poll', 18) + '　' + (state.addPoll ? '投票を編集' : '投票を追加'), 'scope sticker') : ''}
  <div class="capturebar">${
    review
-     ? '<div class="btns full">' +
+     ? btn(
+         'editLook',
+         icon('filters', 19) +
+           'フィルター' +
+           flex +
+           (current ? current.name + '　' + state.edit.amount + '%' : 'なし') +
+           icon('right', 16),
+         'row editLook full',
+       ) +
+       '<div class="btns full">' +
        btn('retake', '撮り直す', 'minor') +
        btn(today ? 'confirm' : 'publish', today ? '次へ' : 'シェアする') +
        '</div>'
@@ -545,7 +739,7 @@ function camera(review = false) {
        btn('snap', '', 'shutter', 'シャッター') +
        ib('flip', 'swap', 'カメラ切り替え', 27) +
        '</div>'
- }</div>`;
+ }</div></section>`;
 }
 function profile() {
   const pics = state.post
@@ -562,11 +756,11 @@ function profile() {
       .join('')}</div>
  <div style="margin:13px 0 9px"><b>${escapeText(state.name)}</b><div class="small">@${escapeText(state.id)} · ${state.pref}</div></div>
  <div class="row"><div class="slim"><b style="width:85.6%"></b></div><span class="small">500人まで あと72人</span></div>
- <div class="btns" style="margin:14px 0 10px">${btn('edit', 'プロフィールを編集', 'minor grow')}${btn('friends', '友達 ' + state.friends.length, 'minor', '友達').replace('class="minor"', 'class="minor" style="width:84px"')}${ib('share', 'share', 'シェア', 21)}</div></div>
+ <div class="btns" style="margin:14px 0 10px">${btn('edit', 'プロフィールを編集', 'minor grow')}${btn('friendsTab', '友達 ' + state.friends.length, 'minor', '友達').replace('class="minor"', 'class="minor" style="width:84px"')}${ib('share', 'share', 'シェア', 21)}</div></div>
  <div class="rail">${btn('storyCam', '<span class="feature">' + icon('plus') + '</span><span>新規</span>', '')}${state.myStory ? btn('ownStory', avatar(state.myStory, 65) + '<span>今</span>', '') : ''}</div>
- <div class="row inset" style="margin-bottom:13px"><b>今日</b><span class="small">${state.noEncounters ? 0 : state.found ? 7 : 6}人とすれ違った</span>${state.post ? btn('activity', '反応を見る', 'push hit small') : btn('camera', '今日の1枚を撮る', 'push hit small')}</div>
+ <div class="row inset" style="margin-bottom:13px"><b>今日</b><span class="small">${state.noEncounters ? 0 : metOrder().length}人とすれ違った</span>${state.post ? btn('activity', '反応を見る', 'push hit small') : btn('camera', '今日の1枚を撮る', 'push hit small')}</div>
  <div class="grid">${pics.map((p, i) => btn('detail:' + p, photo(p) + '<em>' + (i === 0 && state.post ? '今日' : '12 / ' + (14 - i - (state.post ? 0 : 1))) + '</em>', '', '投稿の反応を開く')).join('')}</div></div>` +
-    tabs(true)
+    tabs('me')
   );
 }
 function activity() {
@@ -589,7 +783,8 @@ function friends() {
         arr.map((i) => person(i, h, btn(a + ':' + i, l, 'hit small'))).join('') +
         '</div>'
       : '';
-  return page(
+  const frame = historyStack.length ? page : (title, content) => tabPage('friendsTab', title, content);
+  return frame(
     '友達',
     '<div class="block">' +
       item('search', 'IDで探す', 'search') +
@@ -698,7 +893,7 @@ function permissions(k) {
   );
 }
 function card() {
-  return `<div class="poster">${photo(state.post || 'street', 'back')}<img width="126" src="brand/walkshake.svg" alt="walkshake."><span class="small" style="margin-top:12px">12月14日</span>${flex}<span class="small">今日</span><b><span class="big">${state.noEncounters ? 0 : state.found ? 7 : 6}</span> 人とすれ違った</b><div style="margin-top:15px" class="small">これまで 428人</div></div>`;
+  return `<div class="poster">${photo(state.post || 'street', 'back')}<img width="126" src="brand/walkshake.svg" alt="walkshake."><span class="small" style="margin-top:12px">12月14日</span>${flex}<span class="small">今日</span><b><span class="big">${state.noEncounters ? 0 : metOrder().length}</span> 人とすれ違った</b><div style="margin-top:15px" class="small">これまで 428人</div></div>`;
 }
 const actions = (id, caption) => '<div class="end">' + btn(id, caption) + '</div>';
 function render(k) {
@@ -784,6 +979,8 @@ function render(k) {
     case 'camera':
     case 'storyCam':
       return camera();
+    case 'looks':
+      return editor();
     case 'review':
     case 'face':
     case 'textWarn':
@@ -843,6 +1040,8 @@ function render(k) {
       );
     case 'share':
       return body('シェアカード', card() + btn('shareMock', icon('share', 20) + 'シェアする'));
+    case 'encounters':
+      return encounters();
     case 'friends':
       return friends();
     case 'search':
@@ -998,7 +1197,7 @@ function show(k, save = true, keep = false) {
   if (save && activeView !== k) historyStack.push(activeView);
   activeView = k;
   if (k === 'notice') state.read = true;
-  document.querySelector('.status b').textContent = k === 'tomorrow' ? '07:11' : '18:24';
+  document.querySelector('.status b').textContent = covers[state.cover]?.[1] || '18:24';
   if (k === 'settings') state.enabled = !state.pause;
   if (k === 'story') {
     state.seen[state.selected] = true;
@@ -1006,6 +1205,11 @@ function show(k, save = true, keep = false) {
   }
   const row = catalog[k];
   $('screen').innerHTML = render(k);
+  if (k === 'looks') {
+    document
+      .querySelectorAll('.editor .picked')
+      .forEach((el) => el.scrollIntoView({ block: 'nearest', inline: 'center' }));
+  }
   if (keep && $('screen').querySelector('.scroll')) $('screen').querySelector('.scroll').scrollTop = old;
   $('title').textContent = $('now').textContent = row.title;
   $('note').textContent = row.note;
@@ -1023,6 +1227,7 @@ function show(k, save = true, keep = false) {
   } catch {}
   if (k === 'near' && !state.found)
     timer = setTimeout(() => {
+      state.onlySora = state.noEncounters;
       state.found = true;
       state.noEncounters = false;
       show(k, false);
@@ -1080,7 +1285,22 @@ function jump(k) {
   }
   if (k === 'permission') state.loc = false;
   if (k === 'comment' || k === 'friendPost') state.selected = 1;
-  if (k === 'tomorrow' || k === 'empty') state.noEncounters = true;
+  if (Object.hasOwn(covers, k)) {
+    state.cover = k;
+    state.noEncounters = true;
+    state.memories = k !== 'empty';
+    if (k === 'journal') state.post = 'tail';
+    if (k === 'empty') {
+      state.requested = [];
+      state.read = true;
+    }
+  }
+  if (k === 'friendPost') state.hasFriendPost = state.noEncounters = true;
+  if (k === 'looks') {
+    state.picture = 'street';
+    openEditor();
+    historyStack = ['review'];
+  }
   $('directory').classList.remove('shown');
   show(k, false);
 }
@@ -1106,15 +1326,24 @@ function saveIdentity(edit) {
   } else show('age');
 }
 function publish() {
+  let shot = state.picture;
+  if (state.edit.index >= 0) {
+    shot = 'edited-' + state.mode;
+    state.edits ??= {};
+    state.edits[shot] = { src: state.picture, edit: state.edit };
+  }
   if (state.mode === 'today') {
     if (state.post) return toast('今日は投稿済みです');
-    state.post = state.picture;
-    state.detail = state.picture;
+    state.post = shot;
+    state.detail = shot;
     historyStack = [];
-    show('me', false);
+    show(
+      state.noEncounters && !['friends', 'me', 'encounters'].includes(state.origin) ? 'home' : 'me',
+      false,
+    );
     toast('今日の1枚を投稿しました');
   } else {
-    state.myStory = state.picture;
+    state.myStory = shot;
     state.ownPoll = state.addPoll ? state.poll.slice() : null;
     state.ownVote = -1;
     state.addPoll = false;
@@ -1157,6 +1386,12 @@ function act(raw) {
       return dismiss();
     case 'back':
       return back();
+    case 'zoom':
+      return zoom(b);
+    case 'friendsTab':
+      historyStack = [];
+      return show('friends', false);
+    case 'encounters':
     case 'home':
     case 'me':
       historyStack = [];
@@ -1239,9 +1474,21 @@ function act(raw) {
     case 'deleteDone':
       s.myStory = null;
       return back();
+    case 'editLook':
+      openEditor();
+      return show('looks');
+    case 'apply':
+      return applyLook();
+    case 'group':
+      s.group = families[i];
+      return show('looks', false);
+    case 'choose':
+      s.draft = { index: i, amount: i < 0 || !s.draft.amount ? 100 : s.draft.amount };
+      return show('looks', false);
     case 'take':
     case 'camera':
     case 'storyCam':
+      s.edit = defaults();
       s.origin = activeView;
       s.mode = a === 'storyCam' || s.post ? 'story' : 'today';
       s.scope = false;
@@ -1256,6 +1503,7 @@ function act(raw) {
     case 'closeCam':
       return back();
     case 'retake':
+      s.edit = defaults();
       return show(s.mode === 'story' ? 'storyCam' : 'camera', false);
     case 'snap':
       if (s.picture === 'smile') s.scope = true;
@@ -1389,7 +1637,13 @@ let swipeX, swipeY;
 document.addEventListener(
   'touchstart',
   (ev) => {
-    if (!ev.target.closest('.camera')) return;
+    swipeX = null;
+    if (
+      ev.target.closest('.tiles,.families,.intensity') ||
+      !ev.target.closest('#screen') ||
+      ev.touches.length !== 1
+    )
+      return;
     swipeX = ev.touches[0].clientX;
     swipeY = ev.touches[0].clientY;
   },
@@ -1401,7 +1655,12 @@ document.addEventListener(
     if (swipeX == null) return;
     const dx = ev.changedTouches[0].clientX - swipeX,
       dy = ev.changedTouches[0].clientY - swipeY;
+    const edge = swipeX - $('screen').getBoundingClientRect().left <= 36;
     swipeX = null;
+    if (edge && dx >= 72 && dx > 1.6 * Math.abs(dy)) {
+      if ($('modal')) return dismiss();
+      if ($('screen').querySelector('[data-do="back"],[data-do="closeCam"]')) return back();
+    }
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) && ['camera', 'storyCam'].includes(activeView))
       act(dx < 0 ? 'mode:story' : 'mode:today');
   },
@@ -1424,7 +1683,7 @@ document.addEventListener('click', (event) => {
       clearTimeout(tap);
       tap = setTimeout(() => {
         tap = null;
-        if (p.isConnected) act('watch:' + i);
+        if (p.isConnected) zoom(people[i][2]);
       }, 270);
     }
     return;

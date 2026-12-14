@@ -23,6 +23,8 @@ def build():
         raise ValueError("Expected one imageURL template in ui.js")
     js = js.replace('`assets/${id}.webp`', f"({json.dumps(catalog)})[id]")
     html = html.replace('<link rel="stylesheet" href="style.css">', f"<style>{css}</style>")
+    for script in ('looks.js', 'editor.js'):
+        html = html.replace(f'<script src="{script}"></script>', f'<script>{(ROOT / script).read_text(encoding="utf-8")}</script>')
     html = html.replace('<script src="ui.js"></script>', f"<script>{js}</script>")
     for relative in ("brand/walkshake.svg", "brand/walkshake-ink.svg", "assets/sample.svg"):
         html = html.replace(relative, data_uri(ROOT / relative))

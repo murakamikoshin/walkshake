@@ -90,7 +90,8 @@ struct CameraView: View {
 
     @State private var mode: String
     @State private var raw: UIImage?
-    @State private var filter: PhotoFilter = .none
+    @State private var edit = PhotoEdit()
+    @State private var editingLooks = false
     @State private var shown: UIImage?
     @State private var friendsOnly = false
     @State private var person = false
@@ -98,6 +99,7 @@ struct CameraView: View {
     @State private var checking = false
     @State private var poll: (String, String)?
     @State private var editingPoll = false
+    @State private var capturing = false
     @State private var posting = false
     @State private var confirm = false
     @State private var failed = false
@@ -107,13 +109,22 @@ struct CameraView: View {
     init(start: String = "today") { _mode = State(initialValue: start) }
 
     private var today: Bool { mode == "today" }
-    private var todayDone: Bool { app.me?.todayPost != nil }
+    private var todayDone: Bool { app.me?.currentPost() != nil }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if cam.denied {
-                deniedView
+                deniedView.swipeBack()
+            } else if editingLooks, let raw {
+                PhotoEditor(original: raw, initial: edit, initialPreview: shown ?? raw) {
+                    editingLooks = false
+                } onApply: { choice, result in
+                    edit = choice
+                    shown = result
+                    editingLooks = false
+                }
+                .transition(.opacity)
             } else if editingPoll {
                 PollEditor(image: shown, initial: poll) { p in
                     withAnimation(.easeOut(duration: 0.2)) { poll = p; editingPoll = false }
@@ -134,6 +145,7 @@ struct CameraView: View {
                 .padding(.bottom, 4)
             }
         }
+        .disabled(posting)
         .foregroundColor(.white)
         .statusBarHidden(false)
         .onAppear {
@@ -195,35 +207,14 @@ struct CameraView: View {
         .frame(width: size.width, height: size.height)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 30).onEnded { v in
+        .gesture(DragGesture(minimumDistance: 30, coordinateSpace: .global).onEnded { v in
+            // 左端だけは閉じる。撮影済みの写真をスワイプで捨てない。
+            if raw == nil && BackSwipe.matches(v) { dismiss(); return }
             // 横にスワイプで今日の1枚／ストーリー
-            guard raw == nil, abs(v.translation.width) > 45, abs(v.translation.width) > abs(v.translation.height) else { return }
+            guard raw == nil, !capturing, abs(v.translation.width) > 45, abs(v.translation.width) > abs(v.translation.height) else { return }
             switchMode(v.translation.width < 0 ? "story" : "today")
         })
         .animation(.easeOut(duration: 0.25), value: raw == nil)
-    }
-
-    /// .viewbox：真ん中の4:5が投稿になる範囲。外は暗く、中は3分割の線
-    private var viewbox: some View {
-        GeometryReader { g in
-            let w = g.size.width, h = w * 5 / 4, top = (g.size.height - h) / 2
-            ZStack(alignment: .topLeading) {
-                Path { p in
-                    p.addRect(CGRect(origin: .zero, size: g.size))
-                    p.addRect(CGRect(x: 0, y: top, width: w, height: h))
-                }
-                .fill(Color.black.opacity(0.6), style: FillStyle(eoFill: true))
-                Path { p in
-                    for i in 1...2 {
-                        let x = w * CGFloat(i) / 3, y = top + h * CGFloat(i) / 3
-                        p.move(to: CGPoint(x: x, y: top)); p.addLine(to: CGPoint(x: x, y: top + h))
-                        p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y))
-                    }
-                }
-                .stroke(Color.white.opacity(0.33), lineWidth: 1)
-            }
-        }
-        .allowsHitTesting(false)
     }
 
     /// .scope：公開範囲（みんな／友達だけ）
@@ -271,7 +262,7 @@ struct CameraView: View {
                             .frame(width: 76, height: 76)
                     }
                     .buttonStyle(ShutterStyle())
-                    .disabled(today && todayDone)
+                    .disabled(capturing || (today && todayDone))
                     .accessibilityLabel("シャッター")
                     Spacer()
                     IconButton(name: "swap", size: 27, label: "カメラ切り替え") { cam.flip() }
@@ -279,21 +270,19 @@ struct CameraView: View {
             }
         } else {
             VStack(spacing: 10) {
-                // 加工（既存の機能。デザイン案にない部分なので、切り替えと同じ形で置いている）
-                HStack(spacing: 0) {
-                    ForEach(PhotoFilter.allCases) { f in
-                        Button {
-                            filter = f
-                            if let r = raw { shown = f.apply(r) }
-                        } label: {
-                            Text(f.rawValue).font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(filter == f ? .white : Color(hex: 0x999999))
-                                .frame(maxWidth: .infinity, minHeight: 36)
-                                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(filter == f ? Theme.segment : .clear))
-                        }
+                Button { editingLooks = true } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: "camera.filters")
+                        Text("フィルター").font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text(edit.look.map { "\($0.name)  \(edit.percent)%" } ?? "なし")
+                            .font(.subheadline).foregroundStyle(edit.isOriginal ? Theme.quiet : Theme.acc)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.quiet)
                     }
+                    .padding(.horizontal, 16).frame(minHeight: 44)
+                    .background(Theme.well, in: RoundedRectangle(cornerRadius: 14))
                 }
-                .padding(3).background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.well))
+                .buttonStyle(PressStyle())
                 HStack(spacing: 8) {
                     Btn("撮り直す", kind: .minor) { retake() }
                     Btn(today ? "次へ" : "シェアする") {
@@ -309,7 +298,7 @@ struct CameraView: View {
         Button { switchMode(m) } label: {
             Text(t).font(.system(size: 13, weight: .semibold))
                 .foregroundColor(mode == m ? .white : Color(hex: 0x999999))
-                .frame(minWidth: 93, minHeight: 40)
+                .frame(minWidth: 93, minHeight: 44)
                 .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(mode == m ? Theme.segment : .clear))
         }
         .accessibilityLabel(t + (mode == m ? "、選択中" : ""))
@@ -354,15 +343,18 @@ struct CameraView: View {
     // MARK: - 動き
 
     private func switchMode(_ m: String) {
+        guard !capturing else { return }
         if m == "today" && todayDone { toast("今日の1枚は投稿済みです"); return }
         withAnimation(.easeOut(duration: 0.2)) { mode = m }
     }
 
     private func retake() {
-        withAnimation(.easeOut(duration: 0.2)) { raw = nil; shown = nil; filter = .none; person = false; hasText = false; poll = nil }
+        withAnimation(.easeOut(duration: 0.2)) { raw = nil; shown = nil; checking = false; edit = PhotoEdit(); person = false; hasText = false; poll = nil }
     }
 
     private func shoot() {
+        guard !capturing && raw == nil && !posting else { return }
+        capturing = true
         withAnimation(.easeOut(duration: 0.06)) { flash = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { withAnimation { flash = false } }
         let b = box
@@ -372,6 +364,7 @@ struct CameraView: View {
         let take = cam.shoot
         #endif
         take { shot in
+            capturing = false
             var img = shot
             #if targetEnvironment(simulator)
             // シミュレーターにはカメラがないので、確認用の無地の画像（配布版には入らない）
@@ -383,10 +376,11 @@ struct CameraView: View {
             let boxAspect = b.height > 0 ? b.width / b.height : 0.6
             let visible = boxAspect < photoAspect ? boxAspect / photoAspect : 1
             let cut = img.cropped(aspect: boxAspect, visible: visible, width: 1080)
-            withAnimation(.easeOut(duration: 0.2)) { raw = cut; shown = cut; filter = .none }
+            withAnimation(.easeOut(duration: 0.2)) { raw = cut; shown = cut; edit = PhotoEdit() }
             checking = true
             Task {
                 let r = await PhotoCheck.check(cut)
+                guard raw === cut else { return }
                 person = r.person; hasText = r.text
                 if r.person { friendsOnly = true }   // 人物が写った写真は友達だけ
                 checking = false
@@ -395,7 +389,7 @@ struct CameraView: View {
     }
 
     private func post() async {
-        guard let img = shown else { return }
+        guard let img = shown, !posting, !checking else { return }
         posting = true
         let e = await app.upload(image: img, kind: mode, scope: friendsOnly ? "friends" : "all", person: person, poll: today ? nil : poll)
         posting = false
@@ -407,7 +401,9 @@ struct CameraView: View {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         if today {
             toast("今日の1枚を投稿しました")
-            dismiss(); nav.me()
+            dismiss()
+            // 空のホームから撮影した場合は、同じ位置で自分の写真を見せる。
+            if nav.tab != .home || !nav.path.isEmpty || app.home?.showsJournal != true { nav.me() }
         } else {
             dismiss()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { nav.story = StoryStart(uid: app.uid, own: true) }
@@ -417,8 +413,9 @@ struct CameraView: View {
 
 /// シャッター：押すと中の白が縮む
 struct ShutterStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 0.92 : 1).animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+        configuration.label.scaleEffect(configuration.isPressed && !reduceMotion ? 0.92 : 1).animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 
@@ -454,6 +451,7 @@ struct PollEditor: View {
         }
         .background(Color.black.ignoresSafeArea())
         .foregroundColor(Theme.text)
+        .swipeBack { done(initial) }
         .onAppear { a = initial?.0 ?? ""; b = initial?.1 ?? "" }
         .onChange(of: a) { _, v in if v.count > 18 { a = String(v.prefix(18)) } }
         .onChange(of: b) { _, v in if v.count > 18 { b = String(v.prefix(18)) } }

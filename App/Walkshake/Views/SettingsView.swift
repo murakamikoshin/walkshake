@@ -156,5 +156,6 @@ struct LinkLoginView: View {
         }
         .background(Color.black.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .swipeBack()
     }
 }

@@ -4,25 +4,31 @@ import UIKit
 // MARK: - 画面の行き先（NavigationStack）
 
 enum Route: Hashable {
-    case notices, near, friends, search, qr, scan, settings, permission, link, edit, places, share, ad, encounters
+    case notices, near, friends, search, qr, scan, settings, permission, link, edit, places, share, ad
     case activity(String)
 }
+
+enum MainTab { case home, encounters, friends, me }
 
 /// 画面の切り替えをまとめる（押して進む画面・カメラ・ストーリー）
 @MainActor
 final class Nav: ObservableObject {
     @Published var path: [Route] = []
-    @Published var tab = 0
+    @Published var tab: MainTab = .home
     @Published var camera: CamMode?
     @Published var story: StoryStart?
     @Published var photo: PhotoZoom?
 
     func push(_ r: Route) { path.append(r) }
-    func home() { path = []; tab = 0 }
-    func me() { path = []; tab = 1 }
+    func select(_ destination: MainTab) {
+        path = []
+        tab = destination
+    }
+    func home() { select(.home) }
+    func me() { select(.me) }
     /// ＋：今日の1枚がまだなら今日の1枚、投稿済みならストーリー
     func take(_ app: AppModel, story: Bool = false) {
-        camera = CamMode(id: (story || app.me?.todayPost != nil) ? "story" : "today")
+        camera = CamMode(id: (story || app.me?.currentPost() != nil) ? "story" : "today")
     }
 }
 
@@ -97,6 +103,7 @@ func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
 
 /// いいねをダブルタップしたときのハート（.burst：0.8秒で出て消える）
 struct Burst: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var on: Bool
     @State private var phase = 0
     var body: some View {
@@ -107,6 +114,11 @@ struct Burst: View {
             .allowsHitTesting(false)
             .onChange(of: on) { _, v in
                 guard v else { return }
+                if reduceMotion {
+                    phase = 2
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { on = false; phase = 0 }
+                    return
+                }
                 phase = 0
                 withAnimation(.easeOut(duration: 0.24)) { phase = 1 }
                 withAnimation(.easeInOut(duration: 0.36).delay(0.24)) { phase = 2 }
@@ -128,7 +140,7 @@ struct ReactionSheet: View {
             HStack(spacing: 0) {
                 ForEach(reactionEmojis, id: \.self) { e in
                     Button { pick(current == e ? nil : e); dismiss() } label: {
-                        Text(e).font(.system(size: 28)).frame(minWidth: 42, minHeight: 54)
+                        Text(e).font(.system(size: 28)).frame(minWidth: 44, minHeight: 54)
                             .background(Circle().fill(current == e ? Color.white.opacity(0.14) : .clear))
                     }
                     .frame(maxWidth: .infinity)
@@ -180,7 +192,7 @@ struct PostMenuSheet: View {
                         Picker("通報の理由", selection: $reason) { ForEach(reasons, id: \.self) { Text($0).tag($0) } }
                     } label: {
                         HStack {
-                            Text(reason).font(.system(size: 16)).foregroundColor(.white)
+                            Text(reason).font(.body).foregroundColor(.white)
                             Spacer()
                             Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
                         }
@@ -209,7 +221,7 @@ struct PostMenuSheet: View {
         Button(action: a) {
             HStack(spacing: 10) {
                 Icon(name: icon, size: 21)
-                Text(t).font(.system(size: 14, weight: .semibold))
+                Text(t).font(.subheadline.weight(.semibold))
                 Spacer()
                 Icon(name: "right", size: 16)
             }
@@ -236,7 +248,7 @@ struct CommentSheet: View {
             Hint("本人にだけ届きます。")
             Spacer().frame(height: 22)
             TextField("", text: $text, prompt: Text("コメントを書く").foregroundColor(Color(white: 0.45)))
-                .font(.system(size: 16)).focused($focus).submitLabel(.send).onSubmit(send)
+                .font(.body).focused($focus).submitLabel(.send).onSubmit(send)
                 .padding(.horizontal, 15).frame(minHeight: 52)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.sheetWell))
                 .onChange(of: text) { _, v in if v.count > 100 { text = String(v.prefix(100)) } }

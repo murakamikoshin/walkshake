@@ -93,7 +93,7 @@ struct ShareSheetView: View {
             }
         }
         .task {
-            if let id = app.me?.todayPost?.id, let r = try? await URLSession.shared.data(from: API.imageURL(id)) { photo = UIImage(data: r.0) }
+            if let id = app.me?.currentPost()?.id, let r = try? await URLSession.shared.data(from: API.imageURL(id)) { photo = UIImage(data: r.0) }
             image = Self.render(app, photo: photo)
         }
     }

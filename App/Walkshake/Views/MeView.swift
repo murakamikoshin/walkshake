@@ -27,7 +27,7 @@ struct MeView: View {
                     milestone(m?.total ?? 0)
                     HStack(spacing: 8) {
                         smallButton("プロフィールを編集") { nav.push(.edit) }.frame(maxWidth: .infinity)
-                        smallButton("友達 \(m?.friends.count ?? 0)") { nav.push(.friends) }.frame(width: 84)
+                        smallButton("友達 \(m?.friends.count ?? 0)") { nav.select(.friends) }.frame(width: 84)
                             .overlay(alignment: .topTrailing) {
                                 if (m?.requests.count ?? 0) > 0 { Circle().fill(Theme.red).frame(width: 8, height: 8).offset(x: -6, y: 6) }
                             }
@@ -69,7 +69,7 @@ struct MeView: View {
                     Text("今日").font(.system(size: 15, weight: .bold))
                     Small("\(m?.today ?? 0)人とすれ違った")
                     Spacer(minLength: 0)
-                    if let t = m?.todayPost {
+                    if let t = m?.currentPost() {
                         Button("反応を見る") { nav.push(.activity(t.id)) }.font(.system(size: 13)).foregroundColor(Theme.quiet).frame(minHeight: 44)
                     } else {
                         Button("今日の1枚を撮る") { nav.take(app) }.font(.system(size: 13)).foregroundColor(Theme.quiet).frame(minHeight: 44)

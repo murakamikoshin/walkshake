@@ -2,7 +2,7 @@ import SwiftUI
 import CoreLocation
 
 /// 01 ホーム／06 翌朝／40 最初のすれ違いの前／41 オフライン
-/// 上：あなた・近くの人と・今日すれ違った人（友達が先）。下：今日の1枚（4:5）。未投稿のときだけカメラの丸ボタン
+/// すれ違いも投稿もない日は自分の写真、それ以外はストーリー欄とフィード。
 struct HomeView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
@@ -14,44 +14,52 @@ struct HomeView: View {
     private var storyPeople: [Person] { met.filter(\.hasStory).sorted { ($0.friend ? 1 : 0) > ($1.friend ? 1 : 0) } }
 
     var body: some View {
+        TimelineView(.everyMinute) { context in
+            content(at: context.date)
+                .onChange(of: Day.today(context.date)) { _, _ in
+                    Task { await app.refreshAll() }
+                }
+        }
+    }
+
+    private func content(at date: Date) -> some View {
         ZStack(alignment: .bottom) {
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     LocationNotice()
-                    Tray(people: storyPeople)
-                    if !met.isEmpty { TodayCount(count: met.count) }
-                    if app.offline && app.home == nil {
-                        Nothing(icon: "swap", title: "接続できません", hint: "通信環境を確認してください。") {
-                            Btn("再読み込み") { Task { await app.refreshAll() } }
-                        }
-                    } else if feed.isEmpty && met.isEmpty {
-                        // すれ違い0人：今日はまだ／初めての人
-                        let tomorrow = (app.me?.total ?? 0) > 0
-                        Nothing(icon: tomorrow ? "sun" : "near",
-                                title: tomorrow ? "新しい一日が始まりました" : "まだ誰ともすれ違っていません",
-                                hint: tomorrow ? "すれ違いは毎朝4時に切り替わります。今日の1枚を撮ってみよう。" : "同じ時間に近くにいた人の写真が、ここに届きます。") {
-                            if app.me?.todayPost == nil { Btn("今日の1枚を撮る") { nav.take(app) } }
-                            Btn("友達を誘う", kind: .minor) { nav.push(.friends) }
-                        }
-                    } else if feed.isEmpty {
-                        // すれ違いはあるが、今日の1枚がまだ誰からも届いていない
-                        Nothing(icon: "near", title: "\(met.count)人とすれ違いました", hint: "今日の1枚が投稿されると、ここに並びます。") {
-                            Btn("すれ違った人を見る", kind: .minor) { nav.push(.encounters) }
-                            if app.me?.todayPost == nil { Btn("今日の1枚を撮る") { nav.take(app) } }
+                    if let home = app.home, home.showsJournal {
+                        JournalView(journal: HomeJournal(date: date, me: app.me))
+                    } else if app.home == nil {
+                        if app.offline {
+                            Nothing(icon: "swap", title: "接続できません", hint: "通信環境を確認してください。") {
+                                Btn("再読み込み") { Task { await app.refreshAll() } }
+                            }
+                        } else {
+                            ProgressView().tint(Theme.text).frame(maxWidth: .infinity, minHeight: 240)
                         }
                     } else {
-                        ForEach(Array(feed.enumerated()), id: \.element.id) { k, p in
-                            PostCard(post: p)
-                            if k == 4 && feed.count > 5 { AdCard() }
+                        Tray(people: storyPeople)
+                        if !met.isEmpty { TodayCount(count: met.count) }
+                        if feed.isEmpty {
+                            // すれ違いはあるが、今日の1枚がまだ誰からも届いていない
+                            Nothing(icon: "near", title: "\(met.count)人とすれ違いました", hint: "今日の1枚が投稿されると、ここに並びます。") {
+                                Btn("すれ違った人を見る", kind: .minor) { nav.select(.encounters) }
+                                if app.me?.currentPost(at: date) == nil { Btn("今日の1枚を撮る") { nav.take(app) } }
+                            }
+                        } else {
+                            ForEach(Array(feed.enumerated()), id: \.element.id) { k, p in
+                                PostCard(post: p)
+                                if k == 4 && feed.count > 5 { AdCard() }
+                            }
+                            Color.clear.frame(height: 24)
                         }
-                        Color.clear.frame(height: 24)
                     }
                 }
             }
             .refreshable { await app.refreshAll() }
 
             // .overlaycam：未投稿で、写真が並んでいるときだけ
-            if app.me?.todayPost == nil && !feed.isEmpty {
+            if app.me?.currentPost(at: date) == nil && !feed.isEmpty {
                 Button { nav.take(app) } label: {
                     Icon(name: "camera", size: 27).foregroundColor(Color(hex: 0x121212))
                         .frame(width: 60, height: 60).background(Circle().fill(Color.white))
@@ -63,7 +71,7 @@ struct HomeView: View {
                 .transition(.scale.combined(with: .opacity))
             }
         }
-        .animation(.easeOut(duration: 0.2), value: app.me?.todayPost == nil)
+        .animation(.easeOut(duration: 0.2), value: app.me?.currentPost(at: date) == nil)
     }
 }
 
@@ -261,7 +269,7 @@ struct TodayCount: View {
     @EnvironmentObject var nav: Nav
     let count: Int
     var body: some View {
-        Button { nav.push(.encounters) } label: {
+        Button { nav.select(.encounters) } label: {
             HStack(spacing: 10) {
                 Text("今日").font(.system(size: 15, weight: .bold))
                 Text("\(count)人とすれ違った").font(.system(size: 13)).foregroundColor(Theme.quiet)
@@ -283,10 +291,12 @@ struct EncountersView: View {
     @EnvironmentObject var nav: Nav
     var body: some View {
         let list = (app.home?.people ?? []).sorted { ($0.friend ? 1 : 0, $0.hasStory ? 1 : 0) > ($1.friend ? 1 : 0, $1.hasStory ? 1 : 0) }
-        PageScreen(title: "今日すれ違った人") {
+        PageScreen(title: "今日すれ違った人", tabRoot: true) {
             Text("\(list.count)人").font(.h3)
             if list.isEmpty {
-                Hint("今日はまだ誰ともすれ違っていません。")
+                Art(icon: "near")
+                Hint("今日すれ違った人がここに並びます。近くに友達がいたら、二人で試せます。")
+                Btn("近くの人と") { nav.push(.near) }
             } else {
                 Block {
                     ForEach(list) { p in
@@ -297,8 +307,8 @@ struct EncountersView: View {
                                     .overlay(RoundedRectangle(cornerRadius: 46 * 0.3, style: .continuous)
                                         .strokeBorder(p.hasStory ? (p.friend ? Theme.acc : Theme.text) : .clear, lineWidth: 2))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(p.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
-                                    Text(sub(p)).font(.system(size: 13)).foregroundColor(Theme.quiet)
+                                    Text(p.name).font(.subheadline.bold()).lineLimit(1)
+                                    Text(sub(p)).font(.footnote).foregroundColor(Theme.quiet)
                                 }
                                 Spacer(minLength: 0)
                                 if p.hasStory { Icon(name: "right", size: 16).foregroundColor(Theme.quiet) }
@@ -307,7 +317,8 @@ struct EncountersView: View {
                         }
                         .buttonStyle(PressStyle())
                         .foregroundColor(Theme.text)
-                        .disabled(!p.hasStory)
+                        .allowsHitTesting(p.hasStory)
+                        .accessibilityRemoveTraits(p.hasStory ? [] : .isButton)
                         .accessibilityLabel("\(p.name)、\(sub(p))\(p.hasStory ? "、ストーリーあり" : "")")
                     }
                 }
@@ -342,10 +353,10 @@ struct PhotoViewer: View {
                 .gesture(MagnificationGesture()
                     .onChanged { v in scale = max(1, min(4, last * v)) }
                     .onEnded { _ in last = scale; if scale < 1.05 { withAnimation(.easeOut(duration: 0.2)) { scale = 1; last = 1 } } })
-                .simultaneousGesture(DragGesture()
+                .simultaneousGesture(DragGesture(coordinateSpace: .global)
                     .onChanged { v in if scale == 1 { drag = v.translation } }
                     .onEnded { v in
-                        if scale == 1 && abs(v.translation.height) > 120 { dismiss() }
+                        if scale == 1 && (abs(v.translation.height) > 120 || BackSwipe.matches(v)) { dismiss() }
                         else { withAnimation(.spring(response: 0.3)) { drag = .zero } }
                     })
                 .onTapGesture(count: 2) { withAnimation(.easeOut(duration: 0.2)) { scale = scale > 1 ? 1 : 2.5; last = scale } }

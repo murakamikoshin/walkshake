@@ -1,0 +1,15 @@
+@import 'tailwindcss';
+@source "./Review.stories.jsx";
+body {
+  background: #0d0d0f;
+  color: #fafafa;
+  font-family: system-ui, sans-serif;
+}
+button,
+a {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid #2be36f;
+  outline-offset: 2px;
+}

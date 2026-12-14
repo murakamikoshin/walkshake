@@ -166,6 +166,7 @@ struct MeData: Codable {
     let countries: Int
     let likesToday: Int
     let calendar: [CalDay]
+    let memories: [CalDay]?
     let stories: [MyStory]
     let todayPost: MyToday?
     let friends: [Friend]
