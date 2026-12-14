@@ -100,6 +100,7 @@ struct CameraView: View {
     @State private var poll: (String, String)?
     @State private var editingPoll = false
     @State private var capturing = false
+    @State private var shotID = UUID()
     @State private var posting = false
     @State private var confirm = false
     @State private var failed = false
@@ -350,7 +351,7 @@ struct CameraView: View {
     }
 
     private func retake() {
-        withAnimation(.easeOut(duration: 0.2)) { raw = nil; shown = nil; checking = false; edit = PhotoEdit(); person = false; hasText = false; poll = nil }
+        withAnimation(.easeOut(duration: 0.2)) { raw = nil; shown = nil; checking = false; shotID = UUID(); edit = PhotoEdit(); person = false; hasText = false; poll = nil }
     }
 
     private func shoot() {
@@ -379,9 +380,11 @@ struct CameraView: View {
             let cut = img.cropped(aspect: boxAspect, visible: visible, width: 1080)
             withAnimation(.easeOut(duration: 0.2)) { raw = cut; shown = cut; edit = PhotoEdit() }
             checking = true
-            Task {
+            let id = UUID(); shotID = id
+            Task { @MainActor in
                 let r = await PhotoCheck.check(cut)
-                guard raw === cut else { return }
+                // 撮り直した後に古い写真の結果が来ても使わない
+                guard shotID == id else { return }
                 person = r.person; hasText = r.text
                 if r.person { friendsOnly = true }   // 人物が写った写真は友達だけ
                 checking = false
