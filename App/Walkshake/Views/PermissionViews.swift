@@ -29,7 +29,7 @@ struct MockAlert: View {
                                 Image(systemName: "hand.point.left.fill")
                                 Text("ここ")
                             }
-                            .font(.system(size: 13, weight: .heavy)).foregroundColor(.black)
+                            .font(.system(size: 13, weight: .semibold)).foregroundColor(.black)
                             .padding(.horizontal, 8).frame(height: 26).background(Capsule().fill(Theme.ink))
                             .offset(x: 72)
                         }
@@ -61,11 +61,11 @@ struct PermissionStep: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Image(systemName: icon).font(.system(size: 36, weight: .semibold)).padding(.top, 36)
-                    Text(title).font(.system(size: 26, weight: .black)).padding(.top, 14)
+                    Text(title).font(.system(size: 26, weight: .bold)).padding(.top, 14)
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(points, id: \.self) { p in
                             HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).padding(.top, 3)
+                                Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).padding(.top, 3)
                                 Text(p).font(.system(size: 15)).fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -140,7 +140,7 @@ struct PermissionBanner: View {
                     Image(systemName: "exclamationmark.circle").font(.system(size: 16, weight: .bold))
                     Text(t).font(.system(size: 13, weight: .semibold)).multilineTextAlignment(.leading)
                     Spacer()
-                    Text("設定").font(.system(size: 13, weight: .heavy)).padding(.horizontal, 12).frame(height: 30)
+                    Text("設定").font(.system(size: 13, weight: .semibold)).padding(.horizontal, 12).frame(height: 30)
                         .background(Capsule().fill(Theme.ink)).foregroundColor(.black)
                 }
                 .padding(12).background(Theme.s1).clipShape(RoundedRectangle(cornerRadius: 14))

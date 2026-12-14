@@ -37,7 +37,7 @@ struct LoginButtons: View {
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        Text("G").font(.system(size: 19, weight: .black))
+                        Text("G").font(.system(size: 19, weight: .bold))
                         Text("Googleで続ける").font(.system(size: 17, weight: .semibold))
                     }
                     .frame(maxWidth: .infinity).frame(height: 52).background(Capsule().fill(Theme.ink)).foregroundColor(.black)
@@ -86,12 +86,12 @@ struct EmailLoginView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(sent ? "確認コード" : "メールアドレス").font(.system(size: 26, weight: .black)).padding(.top, 30)
+            Text(sent ? "確認コード" : "メールアドレス").font(.system(size: 26, weight: .bold)).padding(.top, 30)
             if sent {
                 Text("\(email) に6桁のコードを送った").font(.system(size: 14)).foregroundColor(Theme.mute)
                 TextField("", text: $code, prompt: Text("123456").foregroundColor(Theme.mute))
                     .keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focus)
-                    .font(.system(size: 30, weight: .heavy, design: .monospaced))
+                    .font(.system(size: 30, weight: .semibold, design: .monospaced))
                     .padding(.horizontal, 16).frame(height: 62).background(Theme.s1).clipShape(RoundedRectangle(cornerRadius: 16))
                     .onChange(of: code) { _, v in
                         code = String(v.filter(\.isNumber).prefix(6))

@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// 自分（これまでのこと）：アイコンと数字3つ（すれ違い／都道府県／国・地域）、名前・ID・県、
-/// 「プロフィールを編集」「友達 N人」、下は記録（今日の1枚・今日の人数・♡・ストーリー・30日のカレンダー）
+/// 自分（インスタのプロフィールの形）：アイコンと数字3つ、名前・ID・県、「プロフィールを編集」「友達」「シェア」、
+/// 自分のストーリー（ハイライトの位置）、今日、投稿のグリッド（3列・30日分）
 struct MeView: View {
     @EnvironmentObject var app: AppModel
     @Binding var openCamera: String?
@@ -15,12 +15,14 @@ struct MeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                header
-                Divider().overlay(Theme.s2).padding(.horizontal, 20)
-                records
+            VStack(alignment: .leading, spacing: 0) {
+                header.padding(.horizontal, 16).padding(.top, 14)
+                stories.padding(.top, 22)
+                todayRow.padding(.horizontal, 16).padding(.top, 22)
+                Rectangle().fill(Theme.line).frame(height: 0.5).padding(.top, 18)
+                grid.padding(.top, 1)
             }
-            .padding(.top, 16).padding(.bottom, 40)
+            .padding(.bottom, 40)
         }
         .refreshable { await app.refreshAll() }
         .sheet(isPresented: $editing) { ProfileEditView() }
@@ -37,139 +39,149 @@ struct MeView: View {
 
     private var header: some View {
         let m = app.me
-        return VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 12) {
-                Avatar(uid: app.uid, name: app.name, iconv: m?.profile.iconv ?? 0, size: 84)
-                Spacer()
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 0) {
+                Avatar(uid: app.uid, name: app.name, iconv: m?.profile.iconv ?? 0, size: 86)
+                Spacer(minLength: 16)
                 stat(m?.total ?? 0, "すれ違い") { zukan = true }
                 stat(m?.prefs.count ?? 0, "都道府県") { zukan = true }
                 stat(m?.countries ?? 1, "国・地域") { zukan = true }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(app.name).font(.system(size: 22, weight: .heavy))
-                HStack(spacing: 8) {
-                    if let h = m?.profile.handle { Text("@\(h)").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.mute) }
-                    if let p = m?.profile.pref, !p.isEmpty { Text(p).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.mute) }
-                }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(app.name).font(.system(size: 15, weight: .semibold))
+                Text([m?.profile.handle.map { "@" + $0 }, (m?.profile.pref).flatMap { $0.isEmpty ? nil : $0 }].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 13)).foregroundColor(Theme.mute)
             }
             milestone(m?.total ?? 0)
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 SecondaryButton(title: "プロフィールを編集") { editing = true }
-                SecondaryButton(title: "友達 \(m?.friends.count ?? 0)人") { friends = true }
+                SecondaryButton(title: "友達 \(m?.friends.count ?? 0)") { friends = true }
                     .overlay(alignment: .topTrailing) {
-                        if let r = m?.requests.count, r > 0 { Circle().fill(Theme.ink).frame(width: 10, height: 10).offset(x: -10, y: 6) }
+                        if let r = m?.requests.count, r > 0 { Circle().fill(Theme.heart).frame(width: 8, height: 8).offset(x: -8, y: 6) }
                     }
+                Button { sharing = true } label: {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 14, weight: .semibold))
+                        .frame(width: 40, height: 34).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.s2))
+                }
+                .foregroundColor(Theme.ink)
+                .accessibilityLabel("シェア")
             }
         }
-        .padding(.horizontal, 20)
     }
 
     private func stat(_ n: Int, _ label: String, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
-            VStack(spacing: 4) {
-                Text(n.formatted()).font(.system(size: 20, weight: .black))
-                Text(label).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.mute)
+            VStack(spacing: 2) {
+                Text(n.formatted()).font(.system(size: 17, weight: .semibold))
+                Text(label).font(.system(size: 13)).foregroundColor(Theme.ink)
             }
-            .frame(minWidth: 64, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 44)
         }
         .foregroundColor(Theme.ink)
     }
 
-    /// 次の節目（100人・500人・1,000人・5,000人…）までの細いバー
+    /// 次の節目（100人・500人・1,000人…）までの細いバー
     private func milestone(_ n: Int) -> some View {
         let steps = [100, 500, 1000, 5000, 10000, 50000, 100000]
         let next = steps.first { $0 > n } ?? (n + 1)
         let prev = steps.last { $0 <= n } ?? 0
-        return VStack(alignment: .leading, spacing: 4) {
+        return HStack(spacing: 10) {
             GeometryReader { g in
                 Capsule().fill(Theme.s2).overlay(alignment: .leading) {
-                    Capsule().fill(Theme.ink).frame(width: g.size.width * CGFloat(n - prev) / CGFloat(max(1, next - prev)))
+                    Capsule().fill(Theme.ink).frame(width: max(3, g.size.width * CGFloat(n - prev) / CGFloat(max(1, next - prev))))
                 }
             }
-            .frame(height: 4)
-            Text("\(next.formatted())人まで あと\((next - n).formatted())人").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.mute)
+            .frame(height: 3)
+            Text("\(next.formatted())人まで あと\((next - n).formatted())").font(.system(size: 12)).foregroundColor(Theme.mute).fixedSize()
         }
     }
 
-    private var records: some View {
-        let m = app.me
-        return VStack(alignment: .leading, spacing: 20) {
-            Text("記録").font(.system(size: 17, weight: .heavy)).padding(.horizontal, 20)
-            // 今日の1枚
+    /// 自分のストーリー（インスタのハイライトの位置）。先頭は「＋」で撮る
+    private var stories: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 14) {
-                Group {
-                    if let t = m?.todayPost {
-                        Button { activity = t.id } label: { PostImage(id: t.id, corner: 16) }
-                    } else {
-                        Button { openCamera = "today" } label: {
-                            RoundedRectangle(cornerRadius: 16).fill(Theme.s1)
-                                .overlay(VStack(spacing: 6) { Image(systemName: "camera").font(.system(size: 22)); Text("今日の投稿").font(.system(size: 13, weight: .bold)) })
-                        }
-                        .foregroundColor(Theme.ink)
+                Button { openCamera = "story" } label: {
+                    VStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 19, style: .continuous).stroke(Theme.s2, lineWidth: 1).frame(width: 64, height: 64)
+                            .overlay(Image(systemName: "plus").font(.system(size: 22, weight: .light)))
+                        Text("新規").font(.system(size: 12))
                     }
                 }
-                .frame(width: 130, height: 130)
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("今日").font(.system(size: 13, weight: .bold)).foregroundColor(Theme.mute)
-                    Text("\(m?.today ?? 0)人とすれ違った").font(.system(size: 20, weight: .heavy))
-                    HStack(spacing: 6) {
-                        Image(systemName: "heart.fill").foregroundColor(Theme.heart)
-                        Text("\(m?.likesToday ?? 0)").font(.system(size: 15, weight: .bold))
-                    }
-                    Button { sharing = true } label: {
-                        Label("シェア", systemImage: "square.and.arrow.up").font(.system(size: 14, weight: .heavy))
-                            .padding(.horizontal, 14).frame(height: 36).background(Capsule().fill(Theme.ink)).foregroundColor(.black)
+                .foregroundColor(Theme.ink)
+                .accessibilityLabel("ストーリーを撮る")
+                ForEach(app.me?.stories ?? []) { s in
+                    VStack(spacing: 6) {
+                        Button { activity = s.id } label: {
+                            PostImage(id: s.id, corner: 19).frame(width: 64, height: 64)
+                        }
+                        .contextMenu { Button(role: .destructive) { deleting = s.id } label: { Label("消す", systemImage: "trash") } }
+                        Text(Date(timeIntervalSince1970: s.created).leftOf(hours: 24)).font(.system(size: 12)).foregroundColor(Theme.mute)
                     }
                 }
             }
-            .padding(.horizontal, 20)
-
-            // 自分のストーリー（あとN時間・消せる）
-            if let st = m?.stories, !st.isEmpty {
-                Text("ストーリー").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute).padding(.horizontal, 20)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(st) { s in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Button { activity = s.id } label: { PostImage(id: s.id, corner: 12).frame(width: 96, height: 96) }
-                                    .contextMenu { Button(role: .destructive) { deleting = s.id } label: { Label("消す", systemImage: "trash") } }
-                                HStack {
-                                    Text(Date(timeIntervalSince1970: s.created).leftOf(hours: 24)).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.mute)
-                                    Spacer()
-                                    Button { deleting = s.id } label: { Image(systemName: "trash").font(.system(size: 12)) }
-                                        .foregroundColor(Theme.mute).accessibilityLabel("ストーリーを消す")
-                                }
-                                .frame(width: 96)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                }
-            }
-
-            // 30日のカレンダー（今日の1枚がマスに並ぶ）
-            Text("30日").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute).padding(.horizontal, 20)
-            calendar(m?.calendar ?? [])
+            .padding(.horizontal, 16)
         }
     }
 
-    private func calendar(_ days: [CalDay]) -> some View {
-        let map = Dictionary(days.map { ($0.day, $0.id) }, uniquingKeysWith: { a, _ in a })
-        let list = (0..<30).reversed().map { Day.today(Date().addingTimeInterval(-Double($0) * 86400)) }
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
-            ForEach(list, id: \.self) { d in
-                ZStack(alignment: .topLeading) {
-                    if let id = map[d] {
-                        Button { activity = id } label: { PostImage(id: id, corner: 8) }
-                    } else {
-                        RoundedRectangle(cornerRadius: 8).fill(Theme.s1).aspectRatio(1, contentMode: .fit)
+    /// 今日：人数・♡・今日の投稿
+    private var todayRow: some View {
+        let m = app.me
+        return HStack(spacing: 14) {
+            Group {
+                if let t = m?.todayPost {
+                    Button { activity = t.id } label: { PostImage(id: t.id, corner: 10, aspect: 4.0 / 5.0) }
+                } else {
+                    Button { openCamera = "today" } label: {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.s2, lineWidth: 1)
+                            .overlay(Image(systemName: "camera").font(.system(size: 20, weight: .light)))
                     }
-                    Text(String(Int(d.suffix(2)) ?? 0)).font(.system(size: 12, weight: .heavy)).foregroundColor(Theme.ink)
-                        .shadow(color: .black.opacity(0.8), radius: 2).padding(4)
+                    .foregroundColor(Theme.ink)
+                    .accessibilityLabel("今日の投稿を撮る")
+                }
+            }
+            .frame(width: 64, height: 80)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("今日").font(.system(size: 13)).foregroundColor(Theme.mute)
+                Text("\(m?.today ?? 0)人とすれ違った").font(.system(size: 17, weight: .semibold))
+                HStack(spacing: 4) {
+                    Image(systemName: "heart.fill").font(.system(size: 12)).foregroundColor(Theme.heart)
+                    Text("\(m?.likesToday ?? 0)").font(.system(size: 13)).foregroundColor(Theme.mute)
+                }
+            }
+            Spacer()
+        }
+    }
+
+    /// 投稿のグリッド（インスタと同じ3列・すき間1pt）。30日分、日付を左下に小さく
+    private var grid: some View {
+        let days = (app.me?.calendar ?? []).sorted { $0.day > $1.day }
+        return Group {
+            if days.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "camera").font(.system(size: 30, weight: .ultraLight))
+                    Text("まだ投稿がない").font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundColor(Theme.mute).frame(maxWidth: .infinity).padding(.vertical, 50)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 3), spacing: 1) {
+                    ForEach(days, id: \.id) { d in
+                        Button { activity = d.id } label: {
+                            PostImage(id: d.id, aspect: 3.0 / 4.0)
+                                .overlay(alignment: .bottomLeading) {
+                                    Text(Self.short(d.day)).font(.system(size: 11, weight: .semibold)).foregroundColor(.white)
+                                        .shadow(color: .black.opacity(0.7), radius: 3).padding(6)
+                                }
+                        }
+                    }
                 }
             }
         }
-        .padding(.horizontal, 20)
+    }
+
+    static func short(_ day: String) -> String {
+        let p = day.split(separator: "-")
+        guard p.count == 3, let m = Int(p[1]), let d = Int(p[2]) else { return day }
+        return "\(m)/\(d)"
     }
 }
 
@@ -189,20 +201,20 @@ struct ActivitySheet: View {
                     if let a {
                         HStack(spacing: 8) {
                             Image(systemName: "heart.fill").foregroundColor(Theme.heart)
-                            Text("\(a.likes)").font(.system(size: 17, weight: .heavy))
+                            Text("\(a.likes)").font(.system(size: 17, weight: .semibold))
                             if !a.likers.isEmpty { Text(a.likers.joined(separator: "、")).font(.system(size: 13)).foregroundColor(Theme.mute).lineLimit(2) }
                         }
                         .padding(.horizontal, 20)
                         if let p = a.poll {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("投票 \(p.n)人").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute)
+                                Text("投票 \(p.n)人").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.mute)
                                 bar(p.a, p.pct[0]); bar(p.b, p.pct[1])
                             }
                             .padding(.horizontal, 20)
                         }
                         if !a.reactions.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("リアクション").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute)
+                                Text("リアクション").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.mute)
                                 ForEach(Array(a.reactions.enumerated()), id: \.offset) { _, r in
                                     HStack { Text(r.emoji).font(.system(size: 22)); Text(r.name ?? "すれ違った人").font(.system(size: 14, weight: .semibold)) }
                                 }
@@ -211,7 +223,7 @@ struct ActivitySheet: View {
                         }
                         if !a.comments.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text("コメント").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute)
+                                Text("コメント").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.mute)
                                 ForEach(a.comments) { c in
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(c.name).font(.system(size: 13, weight: .bold))
@@ -245,7 +257,7 @@ struct ActivitySheet: View {
     private func bar(_ label: String, _ pct: Int) -> some View {
         ZStack(alignment: .leading) {
             GeometryReader { g in RoundedRectangle(cornerRadius: 10).fill(Theme.s2).frame(width: g.size.width * CGFloat(pct) / 100) }
-            HStack { Text(label).font(.system(size: 14, weight: .bold)); Spacer(); Text("\(pct)%").font(.system(size: 14, weight: .heavy)) }.padding(.horizontal, 12)
+            HStack { Text(label).font(.system(size: 14, weight: .bold)); Spacer(); Text("\(pct)%").font(.system(size: 14, weight: .semibold)) }.padding(.horizontal, 12)
         }
         .frame(height: 40).background(RoundedRectangle(cornerRadius: 10).fill(Theme.s1))
     }
@@ -262,12 +274,12 @@ struct ZukanView: View {
                 let counts = Dictionary((app.me?.prefs ?? []).map { ($0.pref, $0.n) }, uniquingKeysWith: +)
                 let mine = app.me?.profile.pref ?? ""
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("\(counts.count) / 47").font(.system(size: 34, weight: .black)).padding(.horizontal, 20)
+                    Text("\(counts.count) / 47").font(.system(size: 34, weight: .bold)).padding(.horizontal, 20)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                         ForEach(prefectures, id: \.self) { p in
                             let n = counts[p] ?? 0
                             VStack(spacing: 2) {
-                                Text(p).font(.system(size: 13, weight: .heavy))
+                                Text(p).font(.system(size: 13, weight: .semibold))
                                 Text(n > 0 ? "\(n)人" : "まだ").font(.system(size: 12, weight: .semibold))
                             }
                             .frame(maxWidth: .infinity).frame(height: 54)
@@ -277,9 +289,9 @@ struct ZukanView: View {
                     }
                     .padding(.horizontal, 20)
                     if !counts.isEmpty {
-                        Text("多い順").font(.system(size: 13, weight: .heavy)).foregroundColor(Theme.mute).padding(.horizontal, 20)
+                        Text("多い順").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.mute).padding(.horizontal, 20)
                         ForEach(counts.sorted { $0.value > $1.value }, id: \.key) { k, v in
-                            HStack { Text(k).font(.system(size: 15, weight: .bold)); Spacer(); Text("\(v)人").font(.system(size: 15, weight: .heavy)) }
+                            HStack { Text(k).font(.system(size: 15, weight: .bold)); Spacer(); Text("\(v)人").font(.system(size: 15, weight: .semibold)) }
                                 .padding(.horizontal, 20)
                         }
                     }

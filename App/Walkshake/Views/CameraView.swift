@@ -118,7 +118,7 @@ struct CameraView: View {
                         VStack(spacing: 12) {
                             Text("カメラが使えない").font(.system(size: 16, weight: .bold))
                             Button("設定を開く") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
-                                .font(.system(size: 14, weight: .heavy))
+                                .font(.system(size: 14, weight: .semibold))
                         }
                     } else {
                         CameraPreview(session: cam.session)
@@ -191,7 +191,7 @@ struct CameraView: View {
     private func modeTab(_ m: String, _ t: String) -> some View {
         Button { withAnimation(.easeOut(duration: 0.2)) { mode = m } } label: {
             VStack(spacing: 4) {
-                Text(t).font(.system(size: 15, weight: .heavy)).foregroundColor(mode == m ? Theme.ink : Theme.mute)
+                Text(t).font(.system(size: 15, weight: .semibold)).foregroundColor(mode == m ? Theme.ink : Theme.mute)
                 Circle().fill(mode == m ? Theme.ink : Color.clear).frame(width: 5, height: 5)
             }
             .frame(minWidth: 64, minHeight: 44)
@@ -203,7 +203,7 @@ struct CameraView: View {
         Button { scope = scope == "all" ? "friends" : "all" } label: {
             HStack(spacing: 6) {
                 Image(systemName: scope == "all" ? "person.2" : "person.crop.circle.badge.checkmark").font(.system(size: 14, weight: .bold))
-                Text(scope == "all" ? "みんな" : "友達だけ").font(.system(size: 14, weight: .heavy))
+                Text(scope == "all" ? "みんな" : "友達だけ").font(.system(size: 14, weight: .semibold))
             }
             .padding(.horizontal, 14).frame(width: 110, height: 40).background(Capsule().fill(Theme.s1))
         }
@@ -229,7 +229,7 @@ struct CameraView: View {
                     .padding(.horizontal, 12)
                 } else {
                     Button { pollOn = true } label: {
-                        Label("2択の投票", systemImage: "chart.bar.xaxis").font(.system(size: 13, weight: .heavy))
+                        Label("2択の投票", systemImage: "chart.bar.xaxis").font(.system(size: 13, weight: .semibold))
                             .padding(.horizontal, 14).frame(height: 34).background(Capsule().fill(Color.black.opacity(0.55)))
                     }
                 }
@@ -245,7 +245,7 @@ struct CameraView: View {
                             filter = f
                             if let r = raw { shown = f.apply(r) }
                         } label: {
-                            Text(f.rawValue).font(.system(size: 13, weight: .heavy)).padding(.horizontal, 14).frame(height: 34)
+                            Text(f.rawValue).font(.system(size: 13, weight: .semibold)).padding(.horizontal, 14).frame(height: 34)
                                 .background(Capsule().fill(filter == f ? Theme.ink : Color.black.opacity(0.5)))
                                 .foregroundColor(filter == f ? .black : Theme.ink)
                         }
@@ -282,7 +282,7 @@ struct CameraView: View {
         } else {
             HStack(spacing: 10) {
                 Button { raw = nil; shown = nil; filter = .none; error = nil } label: {
-                    Text("撮り直す").font(.system(size: 15, weight: .heavy)).frame(maxWidth: .infinity).frame(height: 50)
+                    Text("撮り直す").font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 50)
                         .background(Capsule().fill(Theme.s1))
                 }
                 Button {
@@ -291,7 +291,7 @@ struct CameraView: View {
                     confirmPost = true
                 } label: {
                     Group { if posting { ProgressView().tint(.black) } else { Text("上げる") } }
-                        .font(.system(size: 15, weight: .heavy)).frame(maxWidth: .infinity).frame(height: 50)
+                        .font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 50)
                         .background(Capsule().fill(Theme.ink)).foregroundColor(.black)
                 }
                 .disabled(posting || checking)

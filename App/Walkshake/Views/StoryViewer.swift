@@ -107,7 +107,7 @@ struct StoryViewer: View {
                 } else {
                     VStack(spacing: 14) {
                         Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 120, friend: p.friend)
-                        Text(p.name).font(.system(size: 22, weight: .heavy))
+                        Text(p.name).font(.system(size: 22, weight: .semibold))
                         TimesChip(times: p.times)
                     }
                     .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
@@ -155,9 +155,9 @@ struct StoryViewer: View {
                             GeometryReader { g in Rectangle().fill(Color.white.opacity(c.vote == k ? 0.35 : 0.18)).frame(width: g.size.width * CGFloat(pct[k]) / 100) }
                         }
                         HStack {
-                            Text(label).font(.system(size: 15, weight: .heavy)).lineLimit(1)
+                            Text(label).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                             Spacer()
-                            if let pct = c.pollPct { Text("\(pct[k])%").font(.system(size: 15, weight: .heavy)) }
+                            if let pct = c.pollPct { Text("\(pct[k])%").font(.system(size: 15, weight: .semibold)) }
                         }
                         .padding(.horizontal, 14)
                     }

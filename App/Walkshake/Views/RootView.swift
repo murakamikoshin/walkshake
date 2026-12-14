@@ -21,7 +21,7 @@ struct RootView: View {
                         if tab == 0 { HomeView(openCamera: $camera) } else { MeView(openCamera: $camera) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    TabBar(tab: $tab)
+                    TabBar(tab: $tab) { camera = app.me?.todayPost == nil ? "today" : "story" }
                 }
                 if app.showReveal && !(app.home?.people.isEmpty ?? true) {
                     RevealView().transition(.opacity).zIndex(10)
@@ -38,52 +38,55 @@ struct RootView: View {
     }
 
     private var topBar: some View {
-        HStack {
-            Logo()
+        HStack(spacing: 2) {
+            Logo(size: 25)
             Spacer()
             if app.paused {
-                Text("すれ違い停止中").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.mute).padding(.trailing, 6)
+                Text("停止中").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.mute).padding(.trailing, 6)
             }
-            Button { camera = app.me?.todayPost == nil ? "today" : "story" } label: {
-                Image(systemName: "plus.app").font(.system(size: 21, weight: .semibold)).frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("撮る")
             Button { bell = true } label: {
-                Image(systemName: "bell").font(.system(size: 20, weight: .semibold)).frame(width: 44, height: 44)
+                Image(systemName: "bell").font(.system(size: 22)).frame(width: 44, height: 44)
                     .overlay(alignment: .topTrailing) {
-                        if app.unread > 0 { Circle().fill(Theme.ink).frame(width: 9, height: 9).offset(x: -9, y: 9) }
+                        if app.unread > 0 { Circle().fill(Theme.heart).frame(width: 8, height: 8).offset(x: -10, y: 10) }
                     }
             }
             .accessibilityLabel(app.unread > 0 ? "お知らせ、\(app.unread)件の新着" : "お知らせ")
             if tab == 1 {
-                Button { settings = true } label: { Image(systemName: "gearshape").font(.system(size: 20, weight: .semibold)).frame(width: 44, height: 44) }
+                Button { settings = true } label: { Image(systemName: "line.3.horizontal").font(.system(size: 22)).frame(width: 44, height: 44) }
                     .accessibilityLabel("設定")
             }
         }
         .foregroundColor(Theme.ink)
-        .padding(.leading, 20).padding(.trailing, 8).frame(height: 52)
+        .padding(.leading, 16).padding(.trailing, 6).frame(height: 50)
     }
 }
 
 struct CamMode: Identifiable { let id: String }
 
-/// 下のタブ：ホーム／自分の2つだけ（撮るのは上の＋・ストーリーの自分のアイコン・「まだ撮ってない」の帯から。インスタと同じく常に大きいボタンは置かない）
+/// 下のタブ：インスタと同じく「ホーム・＋・自分」をすべて同じ大きさの線のアイコンで並べる。
+/// ＋は今日まだ投稿してなければ投稿、もう投稿してればストーリーのカメラを開く
 struct TabBar: View {
     @Binding var tab: Int
+    let onCamera: () -> Void
     var body: some View {
         HStack(spacing: 0) {
             item(0, "house", "house.fill", "ホーム")
-            item(1, "person", "person.fill", "自分")
+            Button(action: onCamera) {
+                Image(systemName: "plus.app").font(.system(size: 25))
+                    .foregroundColor(Theme.ink).frame(maxWidth: .infinity).frame(height: 48)
+            }
+            .accessibilityLabel("撮る")
+            item(1, "person.crop.circle", "person.crop.circle.fill", "自分")
         }
-        .padding(.top, 6)
-        .background(Theme.bg.overlay(alignment: .top) { Rectangle().fill(Theme.s2).frame(height: 0.5) })
+        .padding(.top, 2)
+        .background(Theme.bg.overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 0.5) })
     }
 
     private func item(_ i: Int, _ icon: String, _ on: String, _ label: String) -> some View {
         Button { tab = i } label: {
-            Image(systemName: tab == i ? on : icon).font(.system(size: 22, weight: tab == i ? .semibold : .regular))
-                .foregroundColor(tab == i ? Theme.ink : Theme.mute)
-                .frame(maxWidth: .infinity).frame(height: 46)
+            Image(systemName: tab == i ? on : icon).font(.system(size: 24))
+                .foregroundColor(Theme.ink)
+                .frame(maxWidth: .infinity).frame(height: 48)
         }
         .accessibilityLabel(label)
     }

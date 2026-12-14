@@ -232,7 +232,7 @@ struct MyQRView: View {
     var body: some View {
         VStack(spacing: 18) {
             Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 64)
-            Text(app.name).font(.system(size: 20, weight: .heavy))
+            Text(app.name).font(.system(size: 20, weight: .semibold))
             if let img = Self.qr(API.inviteURL(app.myHandle).absoluteString) {
                 Image(uiImage: img).interpolation(.none).resizable().scaledToFit().frame(width: 240, height: 240)
                     .padding(16).background(Color.white).clipShape(RoundedRectangle(cornerRadius: 20))

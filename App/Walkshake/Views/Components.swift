@@ -59,7 +59,7 @@ struct TimesChip: View {
     let times: Int
     var body: some View {
         if times >= 2 {
-            Text(times <= 3 ? "\(times)回目" : "4回目+").font(.system(size: 12, weight: .heavy))
+            Text(times <= 3 ? "\(times)回目" : "4回目+").font(.system(size: 12, weight: .semibold))
                 .padding(.horizontal, 7).padding(.vertical, 2).background(Theme.ink).foregroundColor(.black).clipShape(Capsule())
         }
     }
@@ -144,14 +144,14 @@ struct AdCard: View {
                 RoundedRectangle(cornerRadius: 10).fill(Theme.s2).frame(width: 36, height: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("スポンサー").font(.system(size: 14, weight: .bold))
-                    Text("広告").font(.system(size: 12, weight: .heavy)).foregroundColor(Theme.mute)
+                    Text("広告").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.mute)
                 }
                 Spacer()
                 Image(systemName: "info.circle").foregroundColor(Theme.mute).accessibilityLabel("広告について")
             }
             .padding(.horizontal, 16)
             Rectangle().fill(Theme.s1).aspectRatio(tall ? 0.6 : 1, contentMode: .fit)
-                .overlay(Text("広告").font(.system(size: 15, weight: .heavy)).foregroundColor(Theme.mute))
+                .overlay(Text("広告").font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.mute))
         }
         .padding(.vertical, 12)
     }

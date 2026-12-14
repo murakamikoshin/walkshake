@@ -15,7 +15,7 @@ struct NearbyView: View {
         ZStack {
             Theme.bg.ignoresSafeArea()
             VStack(spacing: 0) {
-                Text("近くの人とすれ違う").font(.system(size: 17, weight: .heavy)).frame(height: 56)
+                Text("近くの人とすれ違う").font(.system(size: 17, weight: .semibold)).frame(height: 56)
                 ZStack {
                     ForEach(0..<3, id: \.self) { i in
                         Circle().stroke(Theme.ink.opacity(0.6), lineWidth: 1.5).frame(width: 90, height: 90)

@@ -28,7 +28,7 @@ struct OnboardingView: View {
             case 0:
                 Spacer()
                 Image("LaunchLogo").resizable().scaledToFit().frame(width: 110)
-                Text("歩くだけで、\nすれ違った人が\nたまっていく。").font(.system(size: 32, weight: .black)).lineSpacing(4).padding(.top, 24)
+                Text("歩くだけで、\nすれ違った人が\nたまっていく。").font(.system(size: 32, weight: .bold)).lineSpacing(4).padding(.top, 24)
                 Spacer()
                 LoginButtons { r, suggested in
                     switch r {
@@ -151,7 +151,7 @@ struct OnboardingView: View {
     }
 
     private func title(_ t: String) -> some View {
-        Text(t).font(.system(size: 28, weight: .black)).padding(.top, 40)
+        Text(t).font(.system(size: 28, weight: .bold)).padding(.top, 40)
     }
 
     private func field(_ b: Binding<String>, _ ph: String) -> some View {
@@ -172,7 +172,7 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer()
             Image(systemName: icon).font(.system(size: 44, weight: .semibold))
-            Text(t).font(.system(size: 30, weight: .black)).padding(.top, 20)
+            Text(t).font(.system(size: 30, weight: .bold)).padding(.top, 20)
             Text(sub).font(.system(size: 16)).foregroundColor(Theme.mute).padding(.top, 10)
             Spacer()
             PrimaryButton(title: "許可する", action: allow)

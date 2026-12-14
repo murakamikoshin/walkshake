@@ -60,7 +60,7 @@ struct SettingsView: View {
         .tint(Theme.ink)
         .sheet(isPresented: $addLogin) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("ログイン方法を足す").font(.system(size: 22, weight: .black)).padding(.top, 24)
+                Text("ログイン方法を足す").font(.system(size: 22, weight: .bold)).padding(.top, 24)
                 Text("機種変更や入れ直しのとき、このアカウントに戻れる").font(.system(size: 14)).foregroundColor(Theme.mute)
                 Spacer()
                 LoginButtons { _, _ in addLogin = false; Task { await app.refreshAll() } }
