@@ -54,14 +54,17 @@ struct NearbyView: View {
                 .animation(.easeOut(duration: 2).repeatForever(autoreverses: false), value: ping)
             Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 77)
             ForEach(Array(found.prefix(4).enumerated()), id: \.element.uid) { i, f in
-                Avatar(uid: f.uid, name: f.name, size: 59)
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.black, lineWidth: 3))
-                    .offset(x: [d * 0.28, -d * 0.3, d * 0.3, -d * 0.26][i], y: [-d * 0.32, -d * 0.22, d * 0.24, d * 0.3][i])
-                    .transition(.scale(scale: 0.85).combined(with: .opacity).combined(with: .offset(y: 12)))
+                FoundFace(uid: f.uid, name: f.name, offset: Self.spot(i, d))
             }
         }
         .frame(width: d, height: d)
         .frame(maxWidth: .infinity)
+    }
+
+    static func spot(_ i: Int, _ d: CGFloat) -> CGSize {
+        let xs: [CGFloat] = [0.28, -0.3, 0.3, -0.26]
+        let ys: [CGFloat] = [-0.32, -0.22, 0.24, 0.3]
+        return CGSize(width: d * xs[i], height: d * ys[i])
     }
 
     private var deniedView: some View {
@@ -88,6 +91,19 @@ struct NearbyView: View {
         }
         app.nearby.onFail = { withAnimation { failed = true } }
         app.nearby.start(uid: app.uid, name: app.name)
+    }
+}
+
+/// 見つかった人（右上から順に置く）
+struct FoundFace: View {
+    let uid: String
+    let name: String
+    let offset: CGSize
+    var body: some View {
+        Avatar(uid: uid, name: name, size: 59)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.black, lineWidth: 3))
+            .offset(offset)
+            .transition(AnyTransition.scale(scale: 0.85).combined(with: .opacity))
     }
 }
 
