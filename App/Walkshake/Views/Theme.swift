@@ -520,7 +520,7 @@ struct ToastLayer: View {
     }
 }
 
-func toast(_ s: String) { Toaster.shared.show(s) }
+@MainActor func toast(_ s: String) { Toaster.shared.show(s) }
 
 extension Date {
     /// 「12分前」「3時間前」
