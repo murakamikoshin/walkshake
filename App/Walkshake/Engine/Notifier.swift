@@ -23,15 +23,21 @@ enum Notifier {
         center.add(UNNotificationRequest(identifier: summaryID, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: d, repeats: true)))
     }
 
-    /// 1年前の今日に今日の1枚があれば、明日の朝に知らせる
-    static func scheduleYearAgo(hasPhoto: Bool) {
+    /// 1年前の記録を朝に知らせる
+    static func scheduleYearAgo(on day: String?) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [yearAgoID])
-        guard hasPhoto else { return }
+        guard let day else { return }
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return }
+        var d = DateComponents()
+        d.timeZone = Day.cal.timeZone
+        d.year = parts[0]; d.month = parts[1]; d.day = parts[2]
+        d.hour = 9; d.minute = 30
+        guard let at = Day.cal.date(from: d), at > Date() else { return }
         let c = UNMutableNotificationContent()
         c.title = "1年前の今日"
-        c.body = "1年前の今日の1枚がある"
-        var d = DateComponents(); d.hour = 9; d.minute = 30
+        c.body = "あの日の記録を見てみよう"
         center.add(UNNotificationRequest(identifier: yearAgoID, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: d, repeats: false)))
     }
 }

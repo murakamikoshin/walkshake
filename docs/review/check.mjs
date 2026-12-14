@@ -86,7 +86,7 @@ try {
   await click('take');
   await view('camera');
   await swipe(306, 340, 100, 335);
-  await view('storyCam');
+  await view('camera');
   await swipe(9, 301, 150, 304);
   await view('friends');
   await click('me');
@@ -116,7 +116,7 @@ try {
   assert.equal(await page.locator('.compare .paint').isVisible(), false);
   await page.mouse.up();
   assert.equal(await page.locator('.compare .paint').isVisible(), true);
-  await click('apply');
+  await click('applyLook');
   await view('review');
   assert.match(await page.locator('.editLook').innerText(), /桜色.*37%/s);
   await click('editLook');
@@ -129,14 +129,35 @@ try {
   await view('home');
   assert.equal(await page.locator('.myPhoto .paint').evaluate((b) => b.style.opacity), '0.37');
   await click('take');
-  await view('storyCam');
+  await view('camera');
   await click('snap');
   await click('editLook');
   await click('choose:2');
-  await click('apply');
+  await click('applyLook');
+  await click('confirm');
   await click('publish');
-  await view('story');
-  assert.equal(await page.locator('.story .edited .paint').count(), 1);
+  await view('home');
+  await click('openMine');
+  await view('record');
+  assert.equal(await page.locator('.ownRecord .album .edited .paint').count(), 1);
+  assert.equal(await page.locator('.fraction').innerText(), '2 / 2');
+  await swipe(92, 360, 300, 360);
+  assert.equal(await page.locator('.fraction').innerText(), '1 / 2');
+  assert.equal(await page.locator('.album .paint').evaluate((b) => b.style.opacity), '0.37');
+  await click('removePhoto');
+  await click('deleteDone');
+  assert.equal(await page.locator('.fraction').count(), 0);
+  await go('home');
+  const top = page.locator('.post').first();
+  assert.equal(await top.locator('.fraction').innerText(), '3 / 4');
+  await swipe(265, 375, 60, 375);
+  assert.equal(await top.locator('.fraction').innerText(), '4 / 4');
+  assert.equal(await top.locator('.unread').count(), 0);
+  await click('like:3');
+  await swipe(82, 375, 290, 375);
+  assert.equal(await top.locator('[data-do="like:2"].red').count(), 0);
+  await swipe(265, 375, 60, 375);
+  assert.equal(await top.locator('[data-do="like:3"].red').count(), 1);
   await go('friendPost');
   await click('me');
   await click('home');
@@ -147,7 +168,7 @@ try {
   assert.equal(await page.locator('[data-do="watch:3"]').count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    'Tabs, edge/vertical/mode swipes, 60 looks, compare, cancel, daily post, story and visibility passed.',
+    'Tabs, edge/vertical/album swipes, 60 looks, compare, cancel, append, delete, per-photo reaction and visibility passed.',
   );
 } finally {
   await browser.close();

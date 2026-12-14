@@ -66,7 +66,7 @@ struct RevealView: View {
     }
 }
 
-/// 20 シェアカード：9:16・角丸23・自分の今日の1枚の上にロゴ・日付・今日の人数・これまで
+/// 20 シェアカード：9:16・角丸23・自分の今日の記録の表紙の上にロゴ・日付・今日の人数・これまで
 struct ShareSheetView: View {
     @EnvironmentObject var app: AppModel
     @State private var photo: UIImage?
@@ -93,7 +93,7 @@ struct ShareSheetView: View {
             }
         }
         .task {
-            if let id = app.me?.currentPost()?.id, let r = try? await URLSession.shared.data(from: API.imageURL(id)) { photo = UIImage(data: r.0) }
+            if let id = app.me?.currentPost()?.id, let data = try? await API.imageData(id) { photo = UIImage(data: data) }
             image = Self.render(app, photo: photo)
         }
     }

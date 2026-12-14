@@ -57,7 +57,12 @@ final class AppModel: ObservableObject {
     @Published var bleOn: Bool { didSet { ud.set(bleOn, forKey: "bleOn"); applyBLE() } }
     @Published var noMoving: Bool { didSet { ud.set(noMoving, forKey: "noMoving"); noMoving ? motion.start() : motion.stop() } }
     @Published var notifyHour: Int { didSet { ud.set(notifyHour, forKey: "notifyHour"); Notifier.scheduleSummary(hour: notifyHour, count: home?.people.count) } }
-    @Published var yearAgo: Bool { didSet { ud.set(yearAgo, forKey: "yearAgo") } }
+    @Published var yearAgo: Bool {
+        didSet {
+            ud.set(yearAgo, forKey: "yearAgo")
+            Notifier.scheduleYearAgo(on: yearAgo ? me?.reminderDay : nil)
+        }
+    }
     @Published var zones: [Zone] { didSet { ud.set(try? JSONEncoder().encode(zones), forKey: "zones") } }
     // テスト用（自分タブの一番下のバージョンを5回押すと出る）
     @Published var debug: Bool { didSet { ud.set(debug, forKey: "debug") } }
@@ -65,8 +70,6 @@ final class AppModel: ObservableObject {
     @Published var notifyDebug: Bool { didSet { ud.set(notifyDebug, forKey: "notifyDebug") } }
 
     // 画面の状態
-    @Published var introDismissed: Bool { didSet { ud.set(introDismissed, forKey: "introDismissed") } }
-    @Published var seenStories: Set<String> { didSet { ud.set(Array(seenStories.suffix(800)), forKey: "seenStories") } }
     @Published var revealedDay: String { didSet { ud.set(revealedDay, forKey: "revealedDay") } }
     @Published var revealedCount: Int { didSet { ud.set(revealedCount, forKey: "revealedCount") } }
     @Published var noticesSeenAt: Double { didSet { ud.set(noticesSeenAt, forKey: "noticesSeenAt") } }
@@ -111,8 +114,6 @@ final class AppModel: ObservableObject {
         debug = d.bool(forKey: "debug")
         noDelay = d.bool(forKey: "noDelay")
         notifyDebug = d.bool(forKey: "notifyDebug")
-        introDismissed = d.bool(forKey: "introDismissed")
-        seenStories = Set(d.stringArray(forKey: "seenStories") ?? [])
         revealedDay = d.string(forKey: "revealedDay") ?? ""
         revealedCount = d.integer(forKey: "revealedCount")
         noticesSeenAt = d.double(forKey: "noticesSeenAt")
@@ -123,7 +124,7 @@ final class AppModel: ObservableObject {
             key = b.map { String(format: "%02x", $0) }.joined()
         }
         d.set(uid, forKey: "uid"); d.set(key, forKey: "key")
-        if let data = try? Data(contentsOf: Self.cacheURL("home")), let h = try? JSONDecoder().decode(HomeData.self, from: data) { home = h }
+        if let data = try? Data(contentsOf: Self.cacheURL("home")), let h = try? JSONDecoder().decode(HomeData.self, from: data), h.day == Day.today() { home = h }
         if let data = try? Data(contentsOf: Self.cacheURL("me")), let m = try? JSONDecoder().decode(MeData.self, from: data) { me = m }
 
         locationStatus = loc.status
@@ -206,7 +207,7 @@ final class AppModel: ObservableObject {
         if let h = r["handle"] as? String { ud.set(h, forKey: "handle") }
         token = ""
         registered = true
-        home = nil; me = nil
+        home = nil; me = nil; readRecords = [:]
         await refreshAll()
         return .loggedIn(name)
     }
@@ -350,18 +351,59 @@ final class AppModel: ObservableObject {
 
     // MARK: - サーバーから取る
 
+    // 日付をまたいでオフラインになっても前日のフィードを復元しない。
+    @Published private(set) var recordDay = Day.today()
+    @Published private var readRecords: [String: String] = [:]
+
+    func hasNewPhotos(_ record: DayRecord) -> Bool {
+        let storage = "albumRead.\(uid)"
+        let seen = readRecords[record.id] ?? (ud.dictionary(forKey: storage)?[record.id] as? String)
+        return record.photos.count > 1 && seen != record.latest.id
+    }
+
+    func markRead(_ record: DayRecord) {
+        let storage = "albumRead.\(uid)"
+        guard hasNewPhotos(record) else { return }
+        let active = Set(home?.feed.map(\.uid) ?? [])
+        var history = (ud.dictionary(forKey: storage) as? [String: String] ?? [:]).filter { active.contains($0.key) }
+        history[record.id] = record.latest.id
+        readRecords = history
+        ud.set(history, forKey: storage)
+    }
+
+    func newDay() {
+        recordDay = Day.today()
+        if home?.day != recordDay {
+            home = nil
+            try? FileManager.default.removeItem(at: Self.cacheURL("home"))
+        }
+        encounters = []
+        readRecords = [:]
+        showReveal = false
+        revealedCount = 0
+        Task { await refreshAll() }
+    }
+
     private var refreshing = false
+    private var refreshPending = false
 
     func refreshAll(reveal: Bool = false) async {
-        guard registered, !refreshing else { return }
+        guard registered else { return }
+        if refreshing { refreshPending = true; return }
         refreshing = true
-        defer { refreshing = false }
-        async let h = API.get("v1/home", noDelay ? ["nodelay": "1"] : [:], as: HomeData.self)
-        async let m = API.get("v1/me", as: MeData.self)
+        defer {
+            refreshing = false
+            if refreshPending {
+                refreshPending = false
+                Task { await refreshAll() }
+            }
+        }
+        async let h = API.get("v1/home", ["albums": "1", "nodelay": noDelay ? "1" : "0"], as: HomeData.self)
+        async let m = API.get("v1/me", ["albums": "1"], as: MeData.self)
         async let n = API.get("v1/notices", as: [Notice].self)
         let (hh, mm, nn) = await (h, m, n)
         offline = hh == nil
-        if let hh {
+        if let hh, hh.day == Day.today() {
             let before = Set(home?.people.map(\.uid) ?? [])
             for p in hh.people where !before.contains(p.uid) && home != nil {
                 Log.add("すれ違った：\(p.name)")
@@ -380,10 +422,7 @@ final class AppModel: ObservableObject {
             try? JSONEncoder().encode(mm).write(to: Self.cacheURL("me"), options: .atomic)
             if let h = mm.profile.handle { ud.set(h, forKey: "handle") }
             name = mm.profile.name
-            if yearAgo {
-                let ago = Day.today(Date().addingTimeInterval(-364 * 86400))
-                Notifier.scheduleYearAgo(hasPhoto: mm.calendar.contains { $0.day == ago })
-            }
+            Notifier.scheduleYearAgo(on: yearAgo ? mm.reminderDay : nil)
         }
         if let nn {
             // 新しいお知らせは通知にも出す（アプリを開いたとき・裏で更新したとき）
@@ -472,22 +511,18 @@ final class AppModel: ObservableObject {
     private func update(_ id: String, _ f: (inout Post) -> Void) {
         guard var h = home else { return }
         for i in h.feed.indices where h.feed[i].id == id { f(&h.feed[i]) }
-        for i in h.people.indices {
-            var st = h.people[i].stories
-            for j in st.indices where st[j].id == id { f(&st[j]) }
-            h.people[i] = Person(uid: h.people[i].uid, name: h.people[i].name, iconv: h.people[i].iconv, friend: h.people[i].friend, times: h.people[i].times, first: h.people[i].first, stories: st)
-        }
         home = h
     }
 
-    func upload(image: UIImage, kind: String, scope: String, person: Bool, poll: (String, String)?) async -> String? {
+    func upload(image: UIImage, shotID: UUID, day: String, scope: String, person: Bool, poll: (String, String)?) async -> String? {
         guard let b64 = image.jpegBase64() else { return "写真を用意できなかった" }
-        var body: [String: Any] = ["kind": kind, "scope": scope, "person": person, "img": b64]
+        var body: [String: Any] = ["shotID": shotID.uuidString, "day": day, "scope": scope, "person": person, "img": b64]
         if let p = poll { body["poll"] = ["a": p.0, "b": p.1] }
-        do { _ = try await API.send("v1/post", body); await refreshAll(); return nil }
+        do { _ = try await API.send("v1/album/photo", body); await refreshAll(); return nil }
         catch let f as API.Failure {
             switch f.message {
-            case "already": return "今日の1枚はもう上げてある"
+            case "day_changed": return "日付が変わりました。追加先を確認してください"
+            case "poll": return "違う選択肢を2つ入力してください"
             case "ng": return "投票に使えない言葉が入ってる"
             case "offline": return "つながらない。もう一度"
             default: return "上げられなかった"
@@ -495,8 +530,10 @@ final class AppModel: ObservableObject {
         } catch { return "上げられなかった" }
     }
 
-    func deletePost(_ id: String) {
-        Task { await API.post("v1/post/delete", ["post": id]); await refreshAll() }
+    func deletePost(_ id: String) async -> Bool {
+        guard await API.post("v1/post/delete", ["post": id]) else { return false }
+        await refreshAll()
+        return true
     }
 
     func updateProfile(_ fields: [String: Any]) async -> String? {

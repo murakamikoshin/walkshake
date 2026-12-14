@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var app: AppModel
+    @Environment(\.scenePhase) private var phase
     @StateObject private var nav = Nav()
 
     var body: some View {
@@ -29,16 +30,29 @@ struct RootView: View {
         .foregroundColor(Theme.text)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: app.showReveal)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: app.onboarded && app.registered)
-        .fullScreenCover(item: $nav.camera) { m in CameraView(start: m.id).environmentObject(nav).overlay { ToastLayer() } }
-        .fullScreenCover(item: $nav.story) { s in StoryViewer(start: s).environmentObject(nav).overlay { ToastLayer() } }
+        .fullScreenCover(item: $nav.camera) { _ in CameraView().environmentObject(nav).overlay { ToastLayer() } }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            while !Task.isCancelled {
+                if app.recordDay != Day.today() {
+                    nav.photo = nil
+                    if case .some(.personRecord(_)) = nav.path.last { nav.path.removeLast() }
+                    app.newDay()
+                }
+                let now = Date()
+                let next = Day.cal.date(byAdding: .day, value: 1, to: Day.cal.startOfDay(for: now))!
+                do { try await Task.sleep(for: .seconds(max(0.05, next.timeIntervalSinceNow))) }
+                catch { return }
+            }
+        }
         .fullScreenCover(item: $nav.photo) { p in PhotoViewer(id: p.id) }
         .onChange(of: app.pendingInvite) { _, v in if v != nil && app.registered { nav.push(.search) } }
         #if DEBUG
         .onAppear {
             // シミュレーターで画面を撮るときだけ（-debugScreen camera など）。配布版には入らない
             switch UserDefaults.standard.string(forKey: "debugScreen") {
-            case "camera": nav.camera = CamMode(id: "today")
-            case "story": nav.camera = CamMode(id: "story")
+            case "camera", "story": nav.camera = CamMode()
+            case "record": nav.push(.record(Day.today()))
             case "me": nav.tab = .me
             case "encounters": nav.tab = .encounters
             case "friends": nav.tab = .friends
@@ -52,6 +66,8 @@ struct RootView: View {
     @ViewBuilder
     private func destination(_ r: Route) -> some View {
         switch r {
+        case .record(let day): MyRecordView(day: day)
+        case .personRecord(let uid): PersonRecordView(uid: uid)
         case .notices: NoticesView()
         case .near: NearbyView()
         case .friends: FriendsView()
@@ -149,7 +165,7 @@ struct TabBar: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
             }
-            .accessibilityHint(app.me?.currentPost() == nil ? "今日の1枚を撮影" : "ストーリーを撮影")
+            .accessibilityHint(app.me?.currentPost() == nil ? "今日の記録を始める" : "今日の記録に写真を追加")
             tab(.friends, "友達", icon: "group", badge: !(app.me?.requests.isEmpty ?? true))
             tab(.me, "自分", icon: "me")
         }

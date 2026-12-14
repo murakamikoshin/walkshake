@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// 16 自分：アイコン78と数字3つ・名前・@ID · 県・節目までの線・「プロフィールを編集」「友達」「シェア」・
-/// 新規とストーリー・今日の人数と「反応を見る」・3列のグリッド（4:5・すき間2）
+/// 今日の人数と「写真を追加」・3列のグリッド（4:5・すき間2）
 struct MeView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
@@ -37,42 +37,13 @@ struct MeView: View {
                 }
                 .padding(.horizontal, 16)
 
-                // .rail：新規・自分のストーリー
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 12) {
-                        Button { nav.take(app, story: true) } label: {
-                            VStack(spacing: 6) {
-                                RoundedRectangle(cornerRadius: 66 * 0.3, style: .continuous).fill(Theme.well).frame(width: 66, height: 66)
-                                    .overlay(Icon(name: "plus"))
-                                Text("新規").font(.system(size: 12, weight: .medium))
-                            }
-                            .frame(width: 66)
-                        }
-                        .accessibilityLabel("ストーリーを撮る")
-                        if let st = m?.stories, !st.isEmpty {
-                            Button { nav.story = StoryStart(uid: app.uid, own: true) } label: {
-                                VStack(spacing: 6) {
-                                    PostImage(id: st[0].id, corner: 65 * 0.3).frame(width: 65, height: 65)
-                                    Text(Date(timeIntervalSince1970: st[0].created).leftOf(hours: 24)).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                }
-                                .frame(width: 66)
-                            }
-                            .accessibilityLabel("自分のストーリー")
-                        }
-                    }
-                    .buttonStyle(PressStyle())
-                    .foregroundColor(Theme.text)
-                    .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 14)
-                }
-
                 HStack(spacing: 10) {
                     Text("今日").font(.system(size: 15, weight: .bold))
                     Small("\(m?.today ?? 0)人とすれ違った")
                     Spacer(minLength: 0)
-                    if let t = m?.currentPost() {
-                        Button("反応を見る") { nav.push(.activity(t.id)) }.font(.system(size: 13)).foregroundColor(Theme.quiet).frame(minHeight: 44)
-                    } else {
-                        Button("今日の1枚を撮る") { nav.take(app) }.font(.system(size: 13)).foregroundColor(Theme.quiet).frame(minHeight: 44)
+                    Button { nav.take(app) } label: {
+                        Label(m?.currentPost() == nil ? "写真を撮る" : "写真を追加", systemImage: "camera")
+                            .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
                     }
                 }
                 .padding(.horizontal, 16).padding(.bottom, 13)
@@ -125,8 +96,15 @@ struct MeView: View {
         let today = Day.today()
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
             ForEach(list, id: \.id) { d in
-                Button { nav.push(.activity(d.id)) } label: {
+                Button { nav.push(.record(d.day)) } label: {
                     PostImage(id: d.id, aspect: 4.0 / 5.0)
+                        .overlay(alignment: .topTrailing) {
+                            if d.items.count > 1 {
+                                Label("\(d.items.count)", systemImage: "square.stack")
+                                    .font(.caption2.bold()).padding(6)
+                                    .background(.black.opacity(0.5), in: Capsule()).padding(5)
+                            }
+                        }
                         .overlay(alignment: .bottomLeading) {
                             Text(d.day == today ? "今日" : Self.short(d.day))
                                 .font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
@@ -136,7 +114,7 @@ struct MeView: View {
                         }
                 }
                 .buttonStyle(PressStyle())
-                .accessibilityLabel("投稿の反応を開く")
+                .accessibilityLabel("\(d.day)、\(d.items.count)枚の記録を開く")
             }
         }
     }

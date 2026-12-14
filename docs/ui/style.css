@@ -835,7 +835,6 @@ label > span {
     opacity: 0;
   }
 }
-.story,
 .camera {
   position: relative;
   overflow: hidden;
@@ -847,7 +846,6 @@ label > span {
   display: flex;
   flex-direction: column;
 }
-.story > img,
 .camera > img,
 .back {
   position: absolute;
@@ -857,43 +855,11 @@ label > span {
   object-fit: cover;
   z-index: -2;
 }
-.story:after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(#000a, #0000 28%, #0000 66%, #0009);
-  z-index: -1;
-}
-.story header,
 .camera header {
   padding: 13px;
   gap: 8px;
   position: relative;
   z-index: 2;
-}
-.story .track {
-  height: 3px;
-  background: #fff5;
-  margin: 10px 12px 0;
-  border-radius: 8px;
-  overflow: hidden;
-}
-.track span {
-  display: block;
-  height: 100%;
-  background: white;
-  width: 0;
-}
-.story .step {
-  position: absolute;
-  top: 80px;
-  bottom: 0;
-  left: 0;
-  width: 32%;
-}
-.story .step.next {
-  left: 32%;
-  width: 68%;
 }
 .poll {
   position: absolute;
@@ -929,9 +895,6 @@ label > span {
   top: 0;
   bottom: 0;
   background: #a3ecbf;
-}
-.storybar {
-  padding: 9px 12px 25px;
 }
 .scope {
   background: #0009;
@@ -1625,11 +1588,6 @@ button .plus {
   width: 100%;
   height: 100%;
 }
-.story > .edited {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-}
 .zoomPhoto .edited {
   height: auto;
   aspect-ratio: 4/5;
@@ -1740,4 +1698,267 @@ button .plus {
 }
 .encounterRing.friend {
   border-color: var(--accent);
+}
+/* 今日の記録 */
+.recordTitle,
+.peopleCount,
+.recordTools,
+.photoStrip,
+.editTools,
+.recordCommit,
+.pair,
+.addPhoto,
+.pips {
+  display: flex;
+  align-items: center;
+}
+.recordTitle {
+  min-height: 54px;
+  margin: 0 16px;
+}
+.recordTitle h2 {
+  font-size: 22px;
+  letter-spacing: -0.04em;
+}
+.recordTitle small {
+  font-size: 13px;
+  color: var(--quiet);
+  font-weight: 500;
+}
+.peopleCount {
+  font-size: 12px;
+  min-height: 44px;
+  color: var(--quiet);
+  gap: 3px;
+}
+.peopleCount img {
+  border: 1.5px solid black;
+  border-radius: 50%;
+  margin-right: -10px;
+  width: 25px;
+  height: 25px;
+}
+.peopleCount img:last-of-type {
+  margin-right: 3px;
+}
+.post {
+  margin: 0 16px;
+  padding-bottom: 4px;
+}
+.post .author {
+  min-height: 65px;
+  padding: 0;
+}
+.post .author b {
+  font-size: 15px;
+}
+.post .action {
+  padding: 0;
+  min-height: 52px;
+}
+.outlineFace {
+  border: 2px solid transparent;
+  padding: 2px;
+  border-radius: 14px;
+  display: grid;
+}
+.outlineFace.unread {
+  border-color: var(--accent);
+}
+.album {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  aspect-ratio: 4/5;
+  border-radius: 19px;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.album > button,
+.album img,
+.album > button > .edited {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+#screen .album > button:active {
+  opacity: 1;
+  transform: none;
+}
+.fraction {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  background: #0009;
+  color: white;
+  font-weight: 600;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 10px;
+  border-radius: 18px;
+  pointer-events: none;
+}
+.pips {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 1px 3px #0009);
+}
+.pips button {
+  padding: 14px 3px;
+}
+.pips button:before {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 6px;
+  background: #ffffff88;
+  border-radius: 4px;
+}
+.pips button.on:before {
+  background: white;
+  width: 15px;
+}
+.recordPoll {
+  position: static;
+  width: 100%;
+  margin-top: 10px;
+}
+.ownRecord {
+  padding: 0 16px 28px;
+}
+.ownRecord .recordTitle {
+  margin: 0 0 12px;
+}
+.addPhoto {
+  background: white;
+  border-radius: 25px;
+  color: black;
+  min-height: 39px;
+  gap: 6px;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.photoStrip {
+  overflow-x: auto;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 4px 4px 16px;
+  border-bottom: 1px solid #242426;
+  scrollbar-width: none;
+}
+.photoStrip > button {
+  width: 57px;
+  height: 72px;
+  flex: none;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--well);
+}
+.photoStrip img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photoStrip .chosen {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.recordTools {
+  gap: 9px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.recordTools button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+}
+.grid .total {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  background: #000a;
+  padding: 2px 7px;
+  border-radius: 20px;
+  font-size: 11px;
+}
+.shootTitle {
+  text-shadow: 0 2px 6px black;
+}
+.camera .capturebar {
+  padding: 45px 16px 16px;
+}
+.camera .scope {
+  display: flex;
+  align-items: center;
+  background: #000a;
+  border-radius: 24px;
+  gap: 7px;
+  min-height: 44px;
+  backdrop-filter: blur(14px);
+}
+.editTools {
+  gap: 8px;
+  justify-content: center;
+}
+.recordCommit {
+  background: #18181af5;
+  padding: 14px;
+  border-radius: 22px;
+  gap: 10px;
+  width: 100%;
+}
+.recordCommit small {
+  display: block;
+  color: var(--quiet);
+  font-size: 12px;
+}
+.recordCommit .addPhoto {
+  padding: 0 18px;
+  min-height: 44px;
+}
+.pair {
+  width: 46px;
+  justify-content: center;
+}
+.pair > img,
+.pair > .edited {
+  width: 36px;
+  height: 46px;
+  object-fit: cover;
+  border: 2px solid #18181a;
+  border-radius: 9px;
+  flex: none;
+}
+.pair > :first-child:not(:last-child) {
+  transform: rotate(-9deg);
+}
+.pair > :nth-child(2) {
+  transform: rotate(6deg);
+  margin-left: -23px;
+}
+@media (max-width: 360px) {
+  .recordTitle h2 {
+    font-size: 19px;
+  }
+  .recordTitle small {
+    display: none;
+  }
+  .recordCommit .addPhoto {
+    padding: 0 11px;
+  }
+  .recordCommit {
+    padding: 12px;
+  }
+  .recordCommit b {
+    font-size: 14px;
+  }
+  .recordTitle .addPhoto {
+    font-size: 13px;
+  }
 }

@@ -23,14 +23,14 @@ struct JournalView: View {
             }
             .padding(.bottom, 6)
             if let post = journal.post {
-                JournalPhoto(id: post.id, label: "今日の1枚", corner: 24)
+                JournalPhoto(id: post.id, day: app.recordDay, label: "今日の記録", corner: 24)
                     .overlay(alignment: .bottom) {
                         HStack {
-                            Text("今日の1枚").font(.headline)
+                            Text("今日の記録").font(.headline)
                             Spacer()
-                            Button { nav.push(.activity(post.id)) } label: {
+                            Button { nav.take(app) } label: {
                                 HStack(spacing: 4) {
-                                    Text("反応を見る").font(.footnote.weight(.semibold))
+                                    Text("写真を追加").font(.footnote.weight(.semibold))
                                     Icon(name: "right", size: 16)
                                 }
                                 .frame(minHeight: 44)
@@ -44,8 +44,7 @@ struct JournalView: View {
                 JournalCover(asset: journal.cover) { nav.take(app) }
             }
             HStack(spacing: 8) {
-                Button { nav.take(app, story: true) } label: { shortcut("plus", "ストーリー") }
-                    .accessibilityLabel("ストーリーを撮る")
+                Button { nav.select(.me) } label: { shortcut("grid", "自分の記録") }
                 Button { nav.push(.near) } label: { shortcut("near", "近くの人と") }
                 if app.myHandle.isEmpty {
                     Button { nav.select(.friends) } label: { shortcut("group", "友達を探す") }
@@ -62,7 +61,7 @@ struct JournalView: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)) {
                     ForEach(journal.memories) { memory in
                         VStack(spacing: 7) {
-                            JournalPhoto(id: memory.id, label: memory.label, corner: 14)
+                            JournalPhoto(id: memory.id, day: memory.day, label: memory.label, corner: 14)
                             Text(memory.label).font(.caption).foregroundColor(Theme.quiet)
                                 .accessibilityHidden(true)
                         }
@@ -108,7 +107,7 @@ private struct JournalCover: View {
                     Text("今日は、どこへ行こう。")
                         .font(.system(size: 26, weight: .bold)).minimumScaleFactor(0.75).lineLimit(1)
                         .shadow(color: .black.opacity(0.4), radius: 5, y: 1)
-                    Btn(action: take) { Icon(name: "camera", size: 21); Text("今日の1枚を撮る") }
+                    Btn(action: take) { Icon(name: "camera", size: 21); Text("最初の1枚を撮る") }
                 }
                 .padding(20)
             }
@@ -117,32 +116,17 @@ private struct JournalCover: View {
     }
 }
 
-/// 本人の写真が取得できない場合は、別の写真を載せずにその場で再試行できるようにする。
 private struct JournalPhoto: View {
     @EnvironmentObject private var nav: Nav
     let id: String
+    let day: String
     let label: String
     let corner: CGFloat
-    @State private var attempt = 0
 
     var body: some View {
-        Theme.well.aspectRatio(4.0 / 5.0, contentMode: .fit)
-            .overlay {
-                AsyncImage(url: API.imageURL(id)) { phase in
-                    switch phase {
-                    case .success(let image):
-                        Button { nav.photo = PhotoZoom(id: id) } label: {
-                            Color.clear.overlay { image.resizable().scaledToFill() }.contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("\(label)の写真を拡大")
-                    case .failure:
-                        Button("再読み込み") { attempt += 1 }
-                            .font(.footnote.weight(.semibold)).frame(minHeight: 44)
-                    default: ProgressView().tint(Theme.text)
-                    }
-                }
-                .id(id + "-\(attempt)")
-            }
-            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        Button { nav.push(.record(day)) } label: {
+            PostImage(id: id, corner: corner, aspect: 4.0 / 5.0)
+        }
+        .accessibilityLabel("\(label)を開く")
     }
 }

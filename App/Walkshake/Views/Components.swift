@@ -5,18 +5,17 @@ import UIKit
 
 enum Route: Hashable {
     case notices, near, friends, search, qr, scan, settings, permission, link, edit, places, share, ad
-    case activity(String)
+    case activity(String), record(String), personRecord(String)
 }
 
 enum MainTab { case home, encounters, friends, me }
 
-/// 画面の切り替えをまとめる（押して進む画面・カメラ・ストーリー）
+/// 画面の切り替えをまとめる（押して進む画面・カメラ・写真）
 @MainActor
 final class Nav: ObservableObject {
     @Published var path: [Route] = []
     @Published var tab: MainTab = .home
     @Published var camera: CamMode?
-    @Published var story: StoryStart?
     @Published var photo: PhotoZoom?
 
     func push(_ r: Route) { path.append(r) }
@@ -26,21 +25,11 @@ final class Nav: ObservableObject {
     }
     func home() { select(.home) }
     func me() { select(.me) }
-    /// ＋：今日の1枚がまだなら今日の1枚、投稿済みならストーリー
-    func take(_ app: AppModel, story: Bool = false) {
-        camera = CamMode(id: (story || app.me?.currentPost() != nil) ? "story" : "today")
-    }
+    func take(_ app: AppModel) { camera = CamMode() }
 }
 
-struct CamMode: Identifiable { let id: String }
+struct CamMode: Identifiable { let id = UUID() }
 struct PhotoZoom: Identifiable { let id: String }
-
-extension Person {
-    /// 見られるストーリー（すれ違った時点までに上げた・24時間以内。サーバーで絞ってある）
-    var visibleStories: [Post] { stories.filter { $0.kind == "story" } }
-    var hasStory: Bool { !visibleStories.isEmpty }
-}
-struct StoryStart: Identifiable { let id = UUID(); let uid: String; var own = false }
 
 // MARK: - アイコン（角丸30%）
 
@@ -69,7 +58,7 @@ struct Avatar: View {
 struct PostImage: View {
     let id: String
     var corner: CGFloat = 0
-    /// 幅/高さ。今日の1枚は4:5、ストーリーは9:16。nil なら枠いっぱい
+    /// 幅/高さ。nil は枠いっぱい
     var aspect: CGFloat? = 1
 
     var body: some View {
@@ -84,13 +73,35 @@ struct PostImage: View {
         .contentShape(Rectangle())
     }
 
-    private var image: some View {
-        AsyncImage(url: API.imageURL(id), transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
-            switch phase {
-            case .success(let img): img.resizable().scaledToFill()
-            case .failure: Theme.well
-            default: Color(hex: 0x111111)
+    private var image: some View { RecordImage(id: id) }
+}
+
+/// 画像リクエストに本人確認用のヘッダーを付ける。URLに認証情報を入れない。
+struct RecordImage: View {
+    let id: String
+    var fit = false
+    @State private var image: UIImage?
+    @State private var loadedID: String?
+    @State private var retry = 0
+
+    var body: some View {
+        Group {
+            if loadedID == id, let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill)
+            } else if loadedID == id {
+                Button { retry += 1 } label: {
+                    Image(systemName: "arrow.clockwise").frame(minWidth: 44, minHeight: 44)
+                }.accessibilityLabel("写真を再読み込み")
+            } else {
+                Theme.well.overlay { ProgressView().controlSize(.small) }
             }
+        }
+        .task(id: id + "-\(retry)") {
+            loadedID = nil
+            let data = try? await API.imageData(id)
+            guard !Task.isCancelled else { return }
+            image = data.flatMap { UIImage(data: $0) }
+            loadedID = id
         }
     }
 }
@@ -152,12 +163,12 @@ struct ReactionSheet: View {
     }
 }
 
-/// 「今日だけ」：写真はいつまで見られる？
+/// 「今日の24時まで」：写真はいつまで見られる？
 struct LimitSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         SheetBox(title: "写真はいつまで見られる？") {
-            Hint("すれ違った人の「今日の1枚」は今日だけ。日本時間の朝4時に切り替わります。")
+            Hint("今日すれ違った人の写真は、すれ違う前の分も、その後の追加分も、今日の24時まで見られます。日本時間の午前0時に切り替わります。")
             Spacer().frame(height: 22)
             Text("友達の写真は、すれ違わない日も届きます。").font(.system(size: 15, weight: .medium))
             Btn("閉じる") { dismiss() }.padding(.top, 10)
@@ -289,16 +300,6 @@ struct AdCard: View {
         .sheet(isPresented: $info) {
             SheetBox(title: "広告について") { Hint("Walkshakeの運営のための広告です。広告に位置やすれ違いの情報は使いません。") }.fitSheet()
         }
-    }
-}
-
-extension Date {
-    /// 自分のストーリーの残り
-    func leftOf(hours: Double) -> String {
-        let s = Int(addingTimeInterval(hours * 3600).timeIntervalSinceNow)
-        if s <= 0 { return "まもなく" }
-        if s < 3600 { return "あと\(max(1, s / 60))分" }
-        return "あと\(s / 3600)時間"
     }
 }
 

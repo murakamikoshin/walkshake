@@ -69,6 +69,15 @@ enum API {
     }
 
     static func imageURL(_ id: String) -> URL { base.appendingPathComponent("v1/img/\(id)") }
+    static func imageData(_ id: String) async throws -> Data {
+        var request = URLRequest(url: imageURL(id), cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue(uid, forHTTPHeaderField: "X-Walkshake-User")
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return data
+    }
+
     static func iconURL(_ uid: String, v: Int) -> URL? {
         guard v > 0 else { return nil }
         var c = URLComponents(url: base.appendingPathComponent("v1/icon/\(uid)"), resolvingAgainstBaseURL: false)!
@@ -100,7 +109,7 @@ struct Poll: Codable, Equatable { let a: String; let b: String }
 struct Post: Codable, Identifiable, Equatable {
     let id: String
     let uid: String
-    let kind: String          // "today"（今日の1枚）/ "story"
+    let kind: String          // 旧投稿 "today" と「今日の記録」の "album"
     let created: Double
     let scope: String
     let poll: Poll?
@@ -125,7 +134,6 @@ struct Person: Codable, Identifiable, Equatable {
     let friend: Bool
     let times: Int
     let first: Double
-    let stories: [Post]
 }
 
 struct HomeData: Codable {
@@ -154,9 +162,21 @@ struct Profile: Codable, Equatable {
 }
 
 struct PrefCount: Codable, Equatable { let pref: String; let n: Int }
-struct CalDay: Codable, Equatable { let id: String; let day: String }
-struct MyStory: Codable, Identifiable, Equatable { let id: String; let created: Double; let poll: Poll? }
-struct MyToday: Codable, Equatable { let id: String; let created: Double }
+struct CalDay: Codable, Equatable {
+    let id: String  // 表紙。旧版の1枚だけのカレンダーにも対応。
+    let day: String
+    var photos: [MyToday]? = nil
+
+    var items: [MyToday] {
+        guard let photos, !photos.isEmpty else { return [MyToday(id: id, created: 0)] }
+        return photos
+    }
+}
+struct MyToday: Codable, Equatable, Identifiable {
+    let id: String
+    let created: Double
+    var scope: String? = nil
+}
 
 struct MeData: Codable {
     let profile: Profile
@@ -167,8 +187,8 @@ struct MeData: Codable {
     let likesToday: Int
     let calendar: [CalDay]
     let memories: [CalDay]?
-    let stories: [MyStory]
     let todayPost: MyToday?
+    let reminderDay: String?
     let friends: [Friend]
     let requests: [Friend]
     let sent: [Friend]
@@ -210,7 +230,7 @@ struct FoundUser: Codable {
     let got: Bool?
 }
 
-/// 「今日」は日本時間の朝4時で区切る（夜ふかしの0時またぎで日付が変わらないように）
+/// 日本時間 0:00:00 から翌日 0:00:00 の直前まで。
 enum Day {
     static var cal: Calendar = {
         var c = Calendar(identifier: .gregorian)
@@ -218,7 +238,7 @@ enum Day {
         return c
     }()
     static func today(_ date: Date = Date()) -> String {
-        let c = cal.dateComponents([.year, .month, .day], from: date.addingTimeInterval(-4 * 3600))
+        let c = cal.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
     }
 }

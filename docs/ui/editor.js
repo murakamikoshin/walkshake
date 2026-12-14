@@ -95,7 +95,7 @@ function editor() {
       i === index ? 'picked' : '',
     );
   return `<section class="editor">
-  <header class="row">${ib('back', 'close', '加工をキャンセル')}<b>${looks[index]?.name || 'フィルター'}</b>${btn('apply', '完了', 'hit')}</header>
+  <header class="row">${ib('back', 'close', '加工をキャンセル')}<b>${looks[index]?.name || 'フィルター'}</b>${btn('applyLook', '完了', 'hit')}</header>
   <button class="compare" aria-label="長押しで原画と比較">${painted(state.picture, state.draft)}<small></small></button>
   <label class="intensity">強さ<input id="strength" type="range" min="0" max="100" value="${amount}" ${index < 0 ? 'disabled' : ''}><output>${index < 0 ? '—' : amount + '%'}</output></label>
   <div class="families">${families.map((group, i) => btn('group:' + i, group, state.group === group ? 'picked' : '')).join('')}</div>

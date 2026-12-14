@@ -81,14 +81,14 @@ struct CameraPreview: UIViewRepresentable {
     func updateUIView(_ uiView: V, context: Context) {}
 }
 
-/// 08 今日の1枚／12 ストーリー撮影／09 撮影後の確認／10 投稿の確定／13 投票の編集／14 人物の写り込み／15 文字の写り込み／44 カメラの許可／46 投稿に失敗
+/// 撮影は常に同じ入口。最初の投稿も追加も、写真単位で加工・投票・公開範囲を決める。
 struct CameraView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
     @Environment(\.dismiss) private var dismiss
     @StateObject private var cam = Camera()
 
-    @State private var mode: String
+    @State private var targetDay = Day.today()
     @State private var raw: UIImage?
     @State private var edit = PhotoEdit()
     @State private var editingLooks = false
@@ -107,10 +107,7 @@ struct CameraView: View {
     @State private var flash = false
     @State private var box: CGSize = .zero
 
-    init(start: String = "today") { _mode = State(initialValue: start) }
-
-    private var today: Bool { mode == "today" }
-    private var todayDone: Bool { app.me?.currentPost() != nil }
+    private var existing: [MyToday] { app.me?.record(on: app.recordDay)?.items ?? [] }
 
     var body: some View {
         ZStack {
@@ -150,7 +147,6 @@ struct CameraView: View {
         .foregroundColor(.white)
         .statusBarHidden(false)
         .onAppear {
-            if todayDone && mode == "today" { mode = "story" }
             cam.start()
             #if DEBUG
             if UserDefaults.standard.string(forKey: "debugShoot") == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { shoot() } }
@@ -192,16 +188,6 @@ struct CameraView: View {
                     } else if hasText {
                         sticker("名札や住所などの文字を確認してください。")
                     }
-                    if !today {
-                        Button { withAnimation(.easeOut(duration: 0.2)) { editingPoll = true } } label: {
-                            HStack(spacing: 0) { Icon(name: "poll", size: 18); Text("　" + (poll == nil ? "投票を追加" : "投票を編集")) }
-                                .font(.system(size: 14, weight: .semibold))
-                                .padding(.horizontal, 15).frame(minHeight: 44)
-                                .background(Capsule().fill(Color.black.opacity(0.6)))
-                        }
-                        .buttonStyle(PressStyle())
-                        .padding(.bottom, 18)
-                    }
                 }
             }
             .padding(.bottom, raw == nil ? 0 : 150)
@@ -212,9 +198,6 @@ struct CameraView: View {
         .gesture(DragGesture(minimumDistance: 30, coordinateSpace: .global).onEnded { v in
             // 左端だけは閉じる。撮影済みの写真をスワイプで捨てない。
             if raw == nil && BackSwipe.matches(v) { dismiss(); return }
-            // 横にスワイプで今日の1枚／ストーリー
-            guard raw == nil, !capturing, abs(v.translation.width) > 45, abs(v.translation.width) > abs(v.translation.height) else { return }
-            switchMode(v.translation.width < 0 ? "story" : "today")
         })
         .animation(.easeOut(duration: 0.25), value: raw == nil)
     }
@@ -250,11 +233,8 @@ struct CameraView: View {
     @ViewBuilder private var captureBar: some View {
         if raw == nil {
             VStack(spacing: 12) {
-                HStack(spacing: 0) {
-                    segment("today", "今日の1枚")
-                    segment("story", "ストーリー")
-                }
-                .padding(3).background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.well))
+                Text(existing.isEmpty ? "今日の記録" : "今日の記録に追加")
+                    .font(.subheadline.weight(.semibold)).shadow(radius: 4)
                 HStack {
                     Color.clear.frame(width: 44, height: 44)
                     Spacer()
@@ -264,56 +244,78 @@ struct CameraView: View {
                             .frame(width: 76, height: 76)
                     }
                     .buttonStyle(ShutterStyle())
-                    .disabled(capturing || (today && todayDone))
+                    .disabled(capturing)
                     .accessibilityLabel("シャッター")
                     Spacer()
                     IconButton(name: "swap", size: 27, label: "カメラ切り替え") { cam.flip() }
                 }
             }
         } else {
-            VStack(spacing: 10) {
-                Button { editingLooks = true } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: "camera.filters")
-                        Text("フィルター").font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Text(edit.look.map { "\($0.name)  \(edit.percent)%" } ?? "なし")
-                            .font(.subheadline).foregroundStyle(edit.isOriginal ? Theme.quiet : Theme.acc)
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.quiet)
-                    }
-                    .padding(.horizontal, 16).frame(minHeight: 44)
-                    .background(Theme.well, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(PressStyle())
+            VStack(spacing: 12) {
                 HStack(spacing: 8) {
-                    Btn("撮り直す", kind: .minor) { retake() }
-                    Btn(today ? "次へ" : "シェアする") {
-                        if today { confirm = true } else { Task { await post() } }
+                    editButton("camera.filters", edit.look.map { "\($0.name) \(edit.percent)%" } ?? "フィルター") {
+                        editingLooks = true
                     }
-                    .disabled(posting || checking)
+                    editButton("chart.bar", poll == nil ? "投票" : "投票を編集") { editingPoll = true }
                 }
+                HStack(spacing: 10) {
+                    if existing.isEmpty {
+                        Icon(name: "camera", size: 23).frame(width: 44, height: 44)
+                            .background(Theme.sheetWell, in: RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        ZStack {
+                            ForEach(Array(existing.suffix(2))) { item in
+                                let top = item.id == existing.last?.id
+                                PostImage(id: item.id, corner: 8, aspect: nil)
+                                    .frame(width: 34, height: 44)
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.sheet, lineWidth: 1))
+                                    .rotationEffect(.degrees(top ? 6 : -9)).offset(x: top ? 5 : -6)
+                                    .allowsHitTesting(false)
+                            }
+                        }.frame(width: 46)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("今日の記録").font(.subheadline.bold())
+                        Text(existing.isEmpty ? "最初の1枚" : "\(existing.count + 1)枚目を追加")
+                            .font(.caption).foregroundStyle(Theme.quiet)
+                    }
+                    Spacer(minLength: 0)
+                    Button {
+                        targetDay = Day.today()
+                        confirm = true
+                    } label: {
+                        Text(existing.isEmpty ? "投稿する" : "追加する")
+                            .font(.subheadline.bold()).foregroundStyle(.black)
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                            .background(Theme.text, in: Capsule())
+                    }
+                    .buttonStyle(PressStyle()).disabled(posting || checking)
+                }
+                .padding(14).background(Theme.sheet.opacity(0.96), in: RoundedRectangle(cornerRadius: 22))
             }
         }
     }
 
-    private func segment(_ m: String, _ t: String) -> some View {
-        Button { switchMode(m) } label: {
-            Text(t).font(.system(size: 13, weight: .semibold))
-                .foregroundColor(mode == m ? .white : Color(hex: 0x999999))
-                .frame(minWidth: 93, minHeight: 44)
-                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(mode == m ? Theme.segment : .clear))
+    private func editButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(label, systemImage: symbol)
+                .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 15).frame(minHeight: 44)
+                .background(.black.opacity(0.64), in: Capsule())
         }
-        .accessibilityLabel(t + (mode == m ? "、選択中" : ""))
+        .buttonStyle(PressStyle())
     }
 
-    // MARK: - シート
-
     private var confirmSheet: some View {
-        SheetBox(title: "今日の1枚を投稿しますか？") {
-            Hint("投稿は1日1回。あとから写真を変更できません。\n公開範囲　" + (friendsOnly ? "友達だけ" : "みんな") + (hasText ? "\n名札や住所などの文字が写っていないか確認してください。" : ""))
-            Btn(posting ? "投稿中…" : "投稿する") { Task { await post() } }.padding(.top, 10).disabled(posting)
-            Btn("写真に戻る", kind: .bare) { confirm = false }
+        SheetBox(title: existing.isEmpty ? "今日の記録を始めますか？" : "今日の記録に追加しますか？") {
+            Hint(friendsOnly ? "この写真は友達だけに届きます。" : "今日すれ違った人と友達が、日本時間の今日の24時まで見られます。")
+            if hasText { Hint("名札や住所などの文字が写っていないか確認してください。") }
+            Btn(posting ? "投稿中…" : (existing.isEmpty ? "投稿する" : "追加する")) {
+                Task { await post() }
+            }.padding(.top, 10).disabled(posting || checking)
+            Btn("写真に戻る", kind: .bare) { confirm = false }.disabled(posting)
         }
+        .interactiveDismissDisabled(posting)
         .fitSheet()
     }
 
@@ -343,12 +345,6 @@ struct CameraView: View {
     }
 
     // MARK: - 動き
-
-    private func switchMode(_ m: String) {
-        guard !capturing else { return }
-        if m == "today" && todayDone { toast("今日の1枚は投稿済みです"); return }
-        withAnimation(.easeOut(duration: 0.2)) { mode = m }
-    }
 
     private func retake() {
         withAnimation(.easeOut(duration: 0.2)) { raw = nil; shown = nil; checking = false; shotID = UUID(); edit = PhotoEdit(); person = false; hasText = false; poll = nil }
@@ -395,7 +391,9 @@ struct CameraView: View {
     private func post() async {
         guard let img = shown, !posting, !checking else { return }
         posting = true
-        let e = await app.upload(image: img, kind: mode, scope: friendsOnly ? "friends" : "all", person: person, poll: today ? nil : poll)
+        let adding = !existing.isEmpty
+        let e = await app.upload(image: img, shotID: shotID, day: targetDay,
+                                 scope: friendsOnly || person ? "friends" : "all", person: person, poll: poll)
         posting = false
         confirm = false
         if let e {
@@ -403,15 +401,10 @@ struct CameraView: View {
             return
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        if today {
-            toast("今日の1枚を投稿しました")
-            dismiss()
-            // 空のホームから撮影した場合は、同じ位置で自分の写真を見せる。
-            if nav.tab != .home || !nav.path.isEmpty || app.home?.showsJournal != true { nav.me() }
-        } else {
-            dismiss()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { nav.story = StoryStart(uid: app.uid, own: true) }
-        }
+        toast(adding ? "今日の記録に追加しました" : "今日の記録を始めました")
+        dismiss()
+        if nav.tab == .home && nav.path.isEmpty && app.home?.showsJournal == true { return }
+        if nav.path.last != .record(targetDay) { nav.push(.record(targetDay)) }
     }
 }
 

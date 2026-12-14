@@ -1,8 +1,8 @@
 # Walkshake　画面構成案
 
-**すれ違いから、はじまるSNS。**　最初に見せるのは、今日すれ違った人が撮った写真。日付が変わる仕組みは、投稿の「今日だけ」と翌朝の画面で伝えます。
+**すれ違いから、はじまるSNS。**　最初に見せるのは、今日すれ違った人が撮った写真。日付が変わる仕組みは、投稿の「今日の24時まで」と翌朝の画面で伝えます。
 
-![すれ違い前のホーム、フィルター、投稿後のホーム、フィード](overview.jpg)
+![すれ違い前のホーム、フィード、自分の記録、追加画面](overview.jpg)
 
 「ホーム・すれ違い・撮る・友達・自分」の5つを下に配置。中央の「撮る」はどこから開いても、閉じると元のタブへ戻ります。詳細画面は左端から右へのスワイプにも対応しています。
 
@@ -27,17 +27,18 @@ python3 docs/ui/pack.py /tmp/Walkshake_UI.html
 
 | 入口 | 操作 | 確認点 |
 |---|---|---|
-| 01 ホーム | 写真の右下「今日だけ」を押す。06 翌朝と07 友達の投稿を見比べる | 友達以外の「今日の1枚」はすれ違った日だけ。日付の境目は日本時間の朝4時。友達の写真はすれ違わない日も届く |
-| 01 ホーム | 写真をダブルタップ。上の「なつ」を開いて投票する | いいねと投票の結果がその場で分かる。ストーリーは長押しで一時停止 |
-| 08 今日の1枚 | シャッター → 次へ → 投稿する → 下の「撮る」 | 1日1回の確定後は自分の記録へ。次の撮影はストーリーに切り替わる |
-| 12 ストーリー撮影 | 撮影 → 投票を追加 → 写真にのせる → シェアする | 「今日の1枚」とは別枠。すれ違った時点までに投稿された、投稿後24時間以内の対象を表示 |
+| 01 ホーム | 左右にめくる。写真の下の「今日の24時まで」を開く | すれ違う前と後の写真が同じ人の1枠に入る。日本時間の午前0時でリセット |
+| 03 今日の記録 | 写真をめくる。＋で写真を追加。右上のメニューから1枚だけ削除 | その日の写真が撮った順に並び、日付の表紙には最新の1枚を使用 |
+| 07 友達の投稿 | 二択に投票、コメント | 友達には当日すれ違わなくても届く。コメントは本人宛て |
+| 08 撮る | シャッター → フィルター → 完了 → 投稿する | 最初の1枚で記録を作り、次からは同じ日付に追加 |
+| 12 写真を追加 | 投票 → 写真にのせる → 追加する | 公開範囲・投票・リアクションは写真ごとに独立 |
 | 14 人物の写り込み | 右上の公開範囲を押す | 人物が写った作例は友達に限定。15 文字の写り込みでは名札や住所を確認して撮り直せる |
 | 21 友達 | IDで探す → ren → 確認 | すれ違っただけで友達にはならない。申請前に相手の名前とIDを確認する |
 | 26 投稿メニュー | 非表示、ブロック、通報を比較する | 通報の際は保存対象と同時ブロックを実行前に示す |
 | 31 はじめる | メールで続ける → 認証 → 名前 → 地域と年齢 → 許可の説明 | 「今はしない」を選んでも次へ進める。許可の再確認は設定から |
 | 46 投稿に失敗 | 再送する、または写真に戻る | 通信に失敗しても撮り直さずに復帰できる |
-| 40 最初のすれ違いの前 | 今日の1枚を撮る → フィルター → 完了 → 次へ → 投稿する | ホームに自分の写真が入る。友達の投稿がある日は投稿を優先 |
-| 48 今日すれ違った人 | 枠のある人をタップ。左端から右にスワイプ | 投稿していない人も人数に含む。ストーリーがある人だけ開ける |
+| 40 最初のすれ違いの前 | 最初の1枚を撮る → フィルター → 完了 → 投稿する | ホームに自分の写真が入る。友達の投稿がある日は投稿を優先 |
+| 48 今日すれ違った人 | 枚数のある人をタップ。左端から右にスワイプ | 投稿していない人も人数に含む。見られる写真がある人だけ開ける |
 | 52 フィルター | 系統と加工を選ぶ → 強さを動かす → 写真を長押し | 「完了」で反映。「×」かプレビューの左端スワイプで編集前に戻る |
 
 ## 画面一覧とSwiftUIの対応
@@ -46,21 +47,21 @@ python3 docs/ui/pack.py /tmp/Walkshake_UI.html
 
 | 範囲 | 画面と状態 | 主な対応先 |
 |---|---|---|
-| 01–07 今日のすれ違い | ホーム、すれ違いのまとめ、ストーリー、近くの人と、お知らせ、翌朝のホーム、友達の投稿 | [HomeView](../../App/Walkshake/Views/HomeView.swift) · [StoryViewer](../../App/Walkshake/Views/StoryViewer.swift) · [NearbyView](../../App/Walkshake/Views/NearbyView.swift) · [ShareAndReveal](../../App/Walkshake/Views/ShareAndReveal.swift) |
-| 08–15 撮影と投稿 | 今日の1枚、撮影後の確認、投稿の確定、投稿済み、ストーリー撮影、投票の編集、人物の写り込み、文字の写り込み | [CameraView](../../App/Walkshake/Views/CameraView.swift) |
+| 01–07 今日のすれ違い | ホーム、すれ違いのまとめ、自分の記録、近くの人と、お知らせ、翌朝のホーム、友達の投稿 | [HomeView](../../App/Walkshake/Views/HomeView.swift) · [AlbumView](../../App/Walkshake/Views/AlbumView.swift) · [NearbyView](../../App/Walkshake/Views/NearbyView.swift) · [ShareAndReveal](../../App/Walkshake/Views/ShareAndReveal.swift) |
+| 08–15 撮影と投稿 | カメラ、撮影後の確認、投稿の確定、投稿済み、写真の追加、投票の編集、人物の写り込み、文字の写り込み | [CameraView](../../App/Walkshake/Views/CameraView.swift) |
 | 16–24 自分と友達 | 自分、プロフィール編集、投稿への反応、都道府県の図鑑、シェアカード、友達、IDで探す、自分のQR、QRを読む | [MeView](../../App/Walkshake/Views/MeView.swift) · [FriendsView](../../App/Walkshake/Views/FriendsView.swift) · [ShareAndReveal](../../App/Walkshake/Views/ShareAndReveal.swift) |
-| 25–30 反応と安全 | 友達へのコメント、投稿メニュー、ブロックの確認、通報の確認、設定、ログイン方法の追加 | [Components](../../App/Walkshake/Views/Components.swift) · [SettingsView](../../App/Walkshake/Views/SettingsView.swift) · [LoginViews](../../App/Walkshake/Views/LoginViews.swift) |
-| 31–39 初回体験 | はじめる、メール認証、確認コード、名前とID、地域と年齢、位置情報、閉じている間、Bluetooth、通知 | [OnboardingView](../../App/Walkshake/Views/OnboardingView.swift) · [LoginViews](../../App/Walkshake/Views/LoginViews.swift) · [PermissionViews](../../App/Walkshake/Views/PermissionViews.swift) |
-| 40–47 例外と復帰 | 最初のすれ違いの前、オフライン、すれ違いを停止中、権限の確認、カメラの許可、近くの人の検出不可、投稿に失敗、スポンサー枠 | [HomeView](../../App/Walkshake/Views/HomeView.swift) · [CameraView](../../App/Walkshake/Views/CameraView.swift) · [NearbyView](../../App/Walkshake/Views/NearbyView.swift) · [PermissionViews](../../App/Walkshake/Views/PermissionViews.swift) |
-| 48–52 すれ違いと自分の写真 | 今日すれ違った人、自分の今日の1枚、昼と夜のホーム、フィルター | [HomeView](../../App/Walkshake/Views/HomeView.swift) · [JournalView](../../App/Walkshake/Views/JournalView.swift) · [PhotoEditor](../../App/Walkshake/Views/PhotoEditor.swift) |
+| 25–30 反応と安全 | 友達へのコメント、投稿メニュー、ブロックの確認、通報の確認、設定、ログイン方法の追加 | [Components](../../App/Walkshake/Views/Components.swift) · [SettingsView](../../App/Walkshake/Views/SettingsView.swift) |
+| 31–39 初回体験 | はじめる、メール認証、確認コード、名前とID、地域と年齢、位置情報、閉じている間、Bluetooth、通知 | [OnboardingView](../../App/Walkshake/Views/OnboardingView.swift) · [SettingsView](../../App/Walkshake/Views/SettingsView.swift) |
+| 40–47 例外と復帰 | 最初のすれ違いの前、オフライン、すれ違いを停止中、権限の確認、カメラの許可、近くの人の検出不可、投稿に失敗、スポンサー枠 | [HomeView](../../App/Walkshake/Views/HomeView.swift) · [CameraView](../../App/Walkshake/Views/CameraView.swift) · [NearbyView](../../App/Walkshake/Views/NearbyView.swift) · [SettingsView](../../App/Walkshake/Views/SettingsView.swift) |
+| 48–52 すれ違いと自分の写真 | 今日すれ違った人、自分の今日の記録、昼と夜のホーム、フィルター | [HomeView](../../App/Walkshake/Views/HomeView.swift) · [JournalView](../../App/Walkshake/Views/JournalView.swift) · [PhotoEditor](../../App/Walkshake/Views/PhotoEditor.swift) |
 
 ## 表示と操作の方針
 
-- **ホーム**　黒地に4対5の写真を大きく配置。フィードがあり未投稿のときだけカメラの丸いボタンを重ねます。すれ違いと友達の投稿がともにゼロなら時間帯の表紙か自分の写真を表示します。残り時間の常時表示は省き、必要なときに「今日だけ」で境目を確認できます。
-- **友達と安全**　友達の未読ストーリーは緑の枠。投稿には友達のラベルとコメント操作を表示し、色だけに頼りません。コメントは投稿者宛てです。他人の位置や移動経路は表示しません。図鑑は登録地域の集計です。
+- **ホーム**　黒地に4対5の写真を大きく配置。1人につき1つの枠で、写真が複数なら枚数とページ位置を表示します。すれ違いも友達からの投稿もない日は、時間帯の表紙か自分の写真を表示します。
+- **友達と安全**　未読の追加写真は緑の枠。投稿には友達のラベルとコメント操作を表示し、色だけに頼りません。コメントは投稿者宛てです。他人の位置や移動経路は表示しません。図鑑は登録地域の集計です。
 - **共有**　本人の写真と集計値を中心に構成します。すれ違った人の顔や名前、場所は共有カードに載せません。
-- **操作と復帰**　主なタップ領域は44pt以上を目安にします。確認シートは閉じるボタンとEscapeに対応。動きを減らす設定では、ストーリーの自動送りと人数のカウント演出を止めます。演出音はありません。
-- **基本色**　背景は `#000000`、補助面は `#18181A`、補足文は `#ABADB1`。ロゴの点と友達の枠は `#2BE36F`、いいねと注意操作は `#FF5768`。本文は端末のシステム書体を使います。
+- **操作と復帰**　主なタップ領域は44pt以上を目安にします。確認シートは閉じるボタンとEscapeに対応。動きを減らす設定では、人数のカウント演出を止めます。演出音はありません。
+- **基本色**　背景は `#000000`、補助面は `#18181A`、補足文は `#ABADB1`。ロゴの点と写真の追加を示す枠は `#2BE36F`、いいねと注意操作は `#FF5768`。本文は端末のシステム書体を使います。
 
 ## 動画と共通のロゴ
 
@@ -78,7 +79,7 @@ python3 docs/ui/pack.py /tmp/Walkshake_UI.html
 アプリでは共通部品、下部ナビゲーション、すれ違い前のホーム、撮影後の編集、スワイプ操作をSwiftUIで実装しています。認証やすれ違いの判定は従来どおりです。
 
 - ホームの表紙4枚は既存の紹介動画用の風景素材です。人物の作例をユーザーの投稿やアイコンとして表示することはありません。
-- 「あの日の写真」は本人の今日の1枚から1週間前、1か月前、1年前を探し、該当がない場合だけ昨日を使います。日本時間朝4時が日付の境目です。サーバー更新前は直近のカレンダーだけが候補になります。
-- 「今日の1枚」とストーリーは共通の[加工設定](../../App/Walkshake/Engine/PhotoLooks.swift)を使います。人物と文字の確認には加工前の画像を使います。加工は写り込みを確実に隠す機能ではありません。
+- 「あの日の写真」は本人の記録から1週間前、1か月前、1年前を探し、該当がない場合だけ昨日を使います。日本時間午前0時が日付の境目です。サーバー更新前は直近のカレンダーだけが候補になります。
+- 最初の1枚と追加の写真には共通の[加工設定](../../App/Walkshake/Engine/PhotoLooks.swift)を使います。人物と文字の確認には加工前の画像を使います。加工は写り込みを確実に隠す機能ではありません。
 - デモの画面順は [ui.js](ui.js) の `groups`、スタイルは [style.css](style.css) で管理します。設定の同期や自動テストは [開発用プレビュー](../review/README.md) を参照してください。
 - iOS向けの白文字SVGは [WalkshakeWordmark.imageset](../../App/Walkshake/Assets.xcassets/WalkshakeWordmark.imageset/) に収録しています。

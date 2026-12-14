@@ -21,9 +21,9 @@ const bad = (m, s = 400) => json({ error: m }, s);
 const okUid = (u) => typeof u === "string" && /^[0-9a-f-]{36}$/.test(u);
 const rid = () => crypto.randomUUID().replace(/-/g, "");
 
-// 日本時間の朝4時で日付を区切る（アプリと同じ）
+// 日本時間の午前0時で日付を区切る（アプリと同じ）
 function dayOf(t) {
-  return new Date((t + 9 * 3600 - 4 * 3600) * 1000).toISOString().slice(0, 10);
+  return new Date((t + 9 * 3600) * 1000).toISOString().slice(0, 10);
 }
 
 // ---------- geohash ----------
@@ -183,17 +183,47 @@ function postOut(p, extra) {
   };
 }
 
-// 見る人 me から見た、今日の状況（横並び・投稿・ストーリー）
-async function home(env, me, nodelay) {
+// アルバムの一覧・枚数・未読は、閲覧できる写真だけから作る。
+// 画像や写真単位の操作でも、現在の公開範囲と午前0時の境界を再確認する。
+async function canReadPhoto(env, viewer, photo, now) {
+  if (!photo || photo.deleted || photo.hidden) return false;
+  if (viewer === photo.uid) return true;
+  const day = dayOf(now);
+  if (photo.day !== day) return false;
+  const rel = await relation(env, viewer);
+  if (rel.blocked.has(photo.uid) || rel.muted.has(photo.uid)) return false;
+  const reported = await env.DB.prepare("SELECT 1 FROM reports WHERE uid = ?1 AND post = ?2").bind(viewer, photo.id).first();
+  if (reported) return false;
+  if (rel.friends.has(photo.uid)) return true;
+  if (photo.scope !== "all" || photo.person) return false;
+  return !!(await env.DB.prepare("SELECT 1 FROM enc WHERE a = ?1 AND b = ?2 AND day = ?3 AND first <= ?4")
+    .bind(viewer, photo.uid, day, now).first());
+}
+
+// 同日・同一投稿者の集合が1件の記録。既存の今日の1枚をそのまま引き継ぐ。
+// 画像本体は含めない。並びは撮影順で同秒の追加には挿入順を使う。
+function groupDays(rows) {
+  const days = new Map();
+  for (const { id, day, created, scope, person } of rows) {
+    const record = days.get(day) || { day, photos: [] };
+    record.id = id;
+    record.photos.push({ id, created, scope: person ? "friends" : scope });
+    days.set(day, record);
+  }
+  return [...days.values()];
+}
+
+const postFields = "id, uid, kind, created, scope, person, poll_a, poll_b";
+async function home(env, me, nodelay, albums) {
   const now = Math.floor(Date.now() / 1000), today = dayOf(now);
   const rel = await relation(env, me);
   const { results: encs } = await env.DB.prepare(
     `SELECT b, day, group_concat(method) AS methods, min(first) AS first, max(last) AS last FROM enc
      WHERE a = ?1 AND last >= ?2 GROUP BY b, day`).bind(me, now - 2 * DAY).all();
-  // 人ごとに：今日見えるすれ違い、24時間以内に見えるすれ違いの最後の時刻
+  // 旧クライアントだけが過去24時間のストーリー用に昨日の時刻を必要とする。
   const ppl = new Map();
   for (const e of encs) {
-    if (rel.blocked.has(e.b)) continue;
+    if (rel.blocked.has(e.b) || (albums && e.day !== today)) continue;
     const methods = String(e.methods).split(",");
     const v = nodelay ? e.first : vis(me, e.b, e.day, e.first, methods);
     if (v > now) continue;
@@ -204,12 +234,14 @@ async function home(env, me, nodelay) {
   }
   const uids = [...new Set([...ppl.keys(), ...rel.friends])].filter((u) => !rel.blocked.has(u));
   if (!uids.length) return { people: [], feed: [], now };
-  const ph = uids.map((_, i) => `?${i + 1}`).join(",");
+  // すれ違いの多い日も、人数に比例してSQLのバインド数が増えないようにする。
+  const candidates = JSON.stringify(uids);
+  const ph = "SELECT value FROM json_each(?1)";
   const [profs, times, todayPosts, stories, myLikes, myReacts, myVotes, interacted, reported] = await env.DB.batch([
-    env.DB.prepare(`SELECT uid, name, handle, iconv FROM profiles WHERE uid IN (${ph})`).bind(...uids),
-    env.DB.prepare(`SELECT b, count(DISTINCT day) AS n FROM enc WHERE a = ?${uids.length + 1} AND b IN (${ph}) GROUP BY b`).bind(...uids, me),
-    env.DB.prepare(`SELECT * FROM posts WHERE uid IN (${ph}) AND kind = 'today' AND day = ?${uids.length + 1} AND deleted = 0 AND hidden = 0`).bind(...uids, today),
-    env.DB.prepare(`SELECT * FROM posts WHERE uid IN (${ph}) AND kind = 'story' AND created > ?${uids.length + 1} AND deleted = 0 AND hidden = 0 ORDER BY created`).bind(...uids, now - DAY),
+    env.DB.prepare(`SELECT uid, name, handle, iconv FROM profiles WHERE uid IN (${ph})`).bind(candidates),
+    env.DB.prepare(`SELECT b, count(DISTINCT day) AS n FROM enc WHERE a = ?2 AND b IN (${ph}) GROUP BY b`).bind(candidates, me),
+    env.DB.prepare(`SELECT ${postFields} FROM posts WHERE uid IN (${ph}) AND kind IN (${albums ? "'today','album'" : "'today'"}) AND day = ?2 AND deleted = 0 AND hidden = 0 ORDER BY created, rowid`).bind(candidates, today),
+    env.DB.prepare(`SELECT ${postFields} FROM posts WHERE ${albums ? 0 : 1} AND uid IN (${ph}) AND kind = 'story' AND created > ?2 AND deleted = 0 AND hidden = 0 ORDER BY created`).bind(candidates, now - DAY),
     env.DB.prepare(`SELECT post FROM likes WHERE uid = ?1 AND t > ?2`).bind(me, now - 3 * DAY),
     env.DB.prepare(`SELECT post, emoji FROM reactions WHERE uid = ?1 AND t > ?2`).bind(me, now - 3 * DAY),
     env.DB.prepare(`SELECT post, choice FROM votes WHERE uid = ?1`).bind(me),
@@ -226,8 +258,9 @@ async function home(env, me, nodelay) {
 
   const pollIds = [...todayPosts.results, ...stories.results].filter((p) => p.poll_a && voted.has(p.id)).map((p) => p.id);
   const pollRes = new Map();
-  if (pollIds.length) {
-    const { results } = await env.DB.prepare(`SELECT post, choice, count(*) AS n FROM votes WHERE post IN (${pollIds.map((_, i) => `?${i + 1}`).join(",")}) GROUP BY post, choice`).bind(...pollIds).all();
+  for (let offset = 0; offset < pollIds.length; offset += 90) {
+    const ids = pollIds.slice(offset, offset + 90);
+    const { results } = await env.DB.prepare(`SELECT post, choice, count(*) AS n FROM votes WHERE post IN (${ids.map((_, i) => `?${i + 1}`).join(",")}) GROUP BY post, choice`).bind(...ids).all();
     for (const r of results) { const v = pollRes.get(r.post) || [0, 0]; v[r.choice] = r.n; pollRes.set(r.post, v); }
   }
   const canSee = (p, friend) => !rep.has(p.id) && (friend || (p.scope === "all" && !p.person));
@@ -242,7 +275,7 @@ async function home(env, me, nodelay) {
     });
   };
 
-  // 横並び：今日すれ違った人（友達が先頭）。押すとその人のストーリー（すれ違った時点までに上げた分だけ）
+  // すれ違った人は投稿の有無に関係なく一覧に残す。stories は旧クライアント専用。
   const people = [];
   for (const [u, p] of ppl) {
     if (!p.today || rel.muted.has(u)) continue;
@@ -252,46 +285,55 @@ async function home(env, me, nodelay) {
   }
   people.sort((x, y) => (y.friend - x.friend) || (y.first - x.first));
 
-  // 下の投稿：今日の1枚。友達は毎日届く、すれ違った人は今日すれ違えたときだけ。並びは反応しそうな順
-  let feed = [];
+  // 今日の写真を人ごとにまとめる。最新の見られる写真で枠の順序を決める。
+  const records = new Map();
   for (const p of todayPosts.results) {
     if (rel.muted.has(p.uid)) continue;
     const friend = rel.friends.has(p.uid);
     if (!friend && !ppl.get(p.uid)?.today) continue;
     if (!canSee(p, friend)) continue;
     const score = (friend ? 100 : 0) + Math.min(50, (inter.get(p.uid) || 0) * 10) + Math.min(40, (tm.get(p.uid) || 0) * 8) - (now - p.created) / 3600;
-    feed.push({ ...decorate(p, friend), score });
+    const record = records.get(p.uid) || { photos: [], friend };
+    record.photos.push(decorate(p, friend));
+    record.score = score;
+    records.set(p.uid, record);
   }
+  let feed = [...records.values()];
   feed.sort((a, b) => b.score - a.score);
   // 友達が2つ続いたら、すれ違った人を1つはさむ
   const fr = feed.filter((p) => p.friend), st = feed.filter((p) => !p.friend), out = [];
-  let run = 0;
-  while (fr.length || st.length) {
-    const takeFriend = fr.length && (!st.length || (run < 2 && fr[0].score >= st[0].score));
-    if (takeFriend) { out.push(fr.shift()); run++; } else { out.push(st.shift()); run = 0; }
+  let run = 0, fi = 0, si = 0;
+  while (fi < fr.length || si < st.length) {
+    const takeFriend = fi < fr.length && (si === st.length || (run < 2 && fr[fi].score >= st[si].score));
+    if (takeFriend) { out.push(fr[fi++]); run++; } else { out.push(st[si++]); run = 0; }
   }
-  feed = out.map(({ score, ...p }) => p);
+  feed = out.flatMap(record => albums ? record.photos : record.photos.slice(-1));
   return { people, feed, now };
 }
 
-async function me(env, prof) {
+async function me(env, prof, albums) {
+  const kinds = albums ? "'today','album'" : "'today'";
   const now = Math.floor(Date.now() / 1000), today = dayOf(now), uid = prof.uid;
-  // 朝4時区切りの日付から同じ日付を作る。存在しない日（2月31日など）はヒットしない。
+  // 午前0時区切りの日付から同じ日付を作る。存在しない日（2月31日など）はヒットしない。
   const [year, month, day] = today.split("-");
   const monthAgo = month === "01" ? `${Number(year) - 1}-12-${day}` : `${year}-${String(Number(month) - 1).padStart(2, "0")}-${day}`;
   const yearAgo = `${Number(year) - 1}-${month}-${day}`;
-  const [tot, todayN, prefs, cal, stories, fr, likes, todayPost, memories] = await env.DB.batch([
+  // 次の日本時間9:30に対応する1年前の写真を確認。30日分の一覧からは判定できない。
+  const morning = dayOf(now + DAY - (9 * 3600 + 30 * 60));
+  const anniversary = String(Number(morning.slice(0, 4)) - 1) + morning.slice(4);
+  const [tot, todayN, prefs, cal, stories, fr, likes, todayPost, memories, reminder] = await env.DB.batch([
     env.DB.prepare(`SELECT count(DISTINCT b) AS n, count(*) AS rows FROM enc WHERE a = ?1`).bind(uid),
     env.DB.prepare(`SELECT count(DISTINCT b) AS n FROM enc WHERE a = ?1 AND day = ?2`).bind(uid, today),
     env.DB.prepare(`SELECT p.pref AS pref, count(DISTINCT e.b) AS n FROM enc e JOIN profiles p ON p.uid = e.b WHERE e.a = ?1 AND p.pref != '' GROUP BY p.pref ORDER BY n DESC`).bind(uid),
-    env.DB.prepare(`SELECT id, day FROM posts WHERE uid = ?1 AND kind = 'today' AND deleted = 0 AND day >= ?2 ORDER BY day`).bind(uid, dayOf(now - 30 * DAY)),
-    env.DB.prepare(`SELECT id, created, poll_a, poll_b FROM posts WHERE uid = ?1 AND kind = 'story' AND deleted = 0 AND created > ?2 ORDER BY created DESC`).bind(uid, now - DAY),
+    env.DB.prepare(`SELECT id, day, created, scope, person FROM posts WHERE uid = ?1 AND kind IN (${kinds}) AND deleted = 0 AND hidden = 0 AND day >= ?2 ORDER BY day, created, rowid`).bind(uid, dayOf(now - 30 * DAY)),
+    env.DB.prepare(`SELECT id, created, poll_a, poll_b FROM posts WHERE ${albums ? 0 : 1} AND uid = ?1 AND kind = 'story' AND deleted = 0 AND created > ?2 ORDER BY created DESC`).bind(uid, now - DAY),
     env.DB.prepare(`SELECT f.a, f.b, f.status, p.name, p.handle, p.iconv, p.uid FROM friends f JOIN profiles p ON p.uid = (CASE WHEN f.a = ?1 THEN f.b ELSE f.a END) WHERE f.a = ?1 OR f.b = ?1`).bind(uid),
     env.DB.prepare(`SELECT count(*) AS n FROM likes l JOIN posts p ON p.id = l.post WHERE l.owner = ?1 AND p.day = ?2`).bind(uid, today),
-    env.DB.prepare(`SELECT id, created FROM posts WHERE uid = ?1 AND kind = 'today' AND day = ?2 AND deleted = 0`).bind(uid, today),
+    env.DB.prepare(`SELECT id, created, scope FROM posts WHERE uid = ?1 AND kind IN (${kinds}) AND day = ?2 AND deleted = 0 AND hidden = 0 ORDER BY created DESC, rowid DESC LIMIT 1`).bind(uid, today),
     // 本人用。プロフィールのカレンダーの期間や他の人のフィードは変えない。
-    env.DB.prepare(`SELECT id, day FROM posts WHERE uid = ?1 AND kind = 'today' AND deleted = 0 AND hidden = 0
-                    AND day IN (?2, ?3, ?4, ?5) ORDER BY day DESC`).bind(uid, dayOf(now - DAY), dayOf(now - 7 * DAY), monthAgo, yearAgo),
+    env.DB.prepare(`SELECT id, day, created, scope, person FROM posts WHERE uid = ?1 AND kind IN (${kinds}) AND deleted = 0 AND hidden = 0
+                    AND day IN (?2, ?3, ?4, ?5) ORDER BY day DESC, created, rowid`).bind(uid, dayOf(now - DAY), dayOf(now - 7 * DAY), monthAgo, yearAgo),
+    env.DB.prepare(`SELECT 1 FROM posts WHERE uid = ?1 AND day = ?2 AND kind IN (${kinds}) AND deleted = 0 AND hidden = 0 LIMIT 1`).bind(uid, anniversary),
   ]);
   const friends = [], requests = [], sent = [];
   for (const r of fr.results) {
@@ -302,9 +344,10 @@ async function me(env, prof) {
     profile: { uid, name: prof.name, handle: prof.handle, pref: prof.pref, country: prof.country, birthyear: prof.birthyear, searchable: !!prof.searchable, iconv: prof.iconv },
     total: tot.results[0]?.n || 0, today: todayN.results[0]?.n || 0, prefs: prefs.results,
     countries: 1, likesToday: likes.results[0]?.n || 0,
-    memories: memories.results,
-    calendar: cal.results, stories: stories.results.map((s) => ({ id: s.id, created: s.created, poll: s.poll_a ? { a: s.poll_a, b: s.poll_b } : null })),
+    memories: albums ? groupDays(memories.results) : memories.results.map(({ id, day }) => ({ id, day })),
+    calendar: albums ? groupDays(cal.results) : cal.results.map(({ id, day }) => ({ id, day })), stories: stories.results.map((s) => ({ id: s.id, created: s.created, poll: s.poll_a ? { a: s.poll_a, b: s.poll_b } : null })),
     todayPost: todayPost.results[0] || null, friends, requests, sent, now,
+    reminderDay: reminder.results.length ? morning : null,
     email: (await env.DB.prepare(`SELECT email FROM emails WHERE uid = ?1`).bind(uid).first())?.email || null,
     handleChangeAt: ((await env.DB.prepare(`SELECT max(t) AS t FROM handle_changes WHERE uid = ?1`).bind(uid).first())?.t || 0) + 30 * DAY,
     logins: (await env.DB.prepare(`SELECT provider FROM identities WHERE uid = ?1`).bind(uid).all()).results.map((r) => r.provider),
@@ -313,7 +356,7 @@ async function me(env, prof) {
 
 // 自分の投稿についた反応（本人にだけ見える）。♡は人数だけ、名前はお互いに♡したときだけ
 async function activity(env, me, postId) {
-  const p = await env.DB.prepare(`SELECT * FROM posts WHERE id = ?1 AND uid = ?2`).bind(postId, me).first();
+  const p = await env.DB.prepare(`SELECT id, uid, poll_a, poll_b FROM posts WHERE id = ?1 AND uid = ?2 AND deleted = 0 AND hidden = 0`).bind(postId, me).first();
   if (!p) return null;
   const rel = await relation(env, me);
   const [lk, rc, cm, vt, mine] = await env.DB.batch([
@@ -372,10 +415,16 @@ export default {
           return p ? invitePage(p.handle, p.name) : new Response("見つからない", { status: 404 });
         }
         if ((m = path.match(/^\/v1\/img\/([0-9a-f]{32})$/))) {
-          const p = await env.DB.prepare(`SELECT img FROM posts WHERE id = ?1 AND deleted = 0`).bind(m[1]).first();
-          if (!p) return new Response("", { status: 404 });
-          const bin = Uint8Array.from(atob(p.img), (c) => c.charCodeAt(0));
-          return new Response(bin, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" } });
+          const p = await env.DB.prepare(`SELECT id, kind, uid, day, scope, person, hidden, deleted FROM posts WHERE id = ?1 AND deleted = 0 AND hidden = 0`).bind(m[1]).first();
+          if (!p) return bad("photo", 404);
+          if (p.kind === "album" || (p.kind === "today" && (p.day !== dayOf(now) || req.headers.has("X-Walkshake-User")))) {
+            const viewer = await auth(env, req.headers.get("X-Walkshake-User"), req.headers.get("Authorization")?.replace(/^Bearer /, ""));
+            if (!viewer || !(await canReadPhoto(env, viewer.uid, p, now))) return bad("photo", 404);
+          }
+          const image = await env.DB.prepare("SELECT img FROM posts WHERE id = ?1 AND deleted = 0 AND hidden = 0").bind(p.id).first();
+          if (!image) return bad("photo", 404);
+          const bin = Uint8Array.from(atob(image.img), (c) => c.charCodeAt(0));
+          return new Response(bin, { headers: { "content-type": "image/jpeg", "cache-control": "private, no-store" } });
         }
         if ((m = path.match(/^\/v1\/icon\/([0-9a-f-]{36})$/))) {
           const p = await env.DB.prepare(`SELECT icon FROM profiles WHERE uid = ?1`).bind(m[1]).first();
@@ -396,8 +445,8 @@ export default {
         // ここから下はログインが要る
         const prof = await auth(env, q.get("uid"), q.get("key"));
         if (!prof) return bad("auth", 401);
-        if (path === "/v1/home") return json(await home(env, prof.uid, q.get("nodelay") === "1"));
-        if (path === "/v1/me") return json(await me(env, prof));
+        if (path === "/v1/home") return json(await home(env, prof.uid, q.get("nodelay") === "1", q.get("albums") === "1"));
+        if (path === "/v1/me") return json(await me(env, prof, q.get("albums") === "1"));
         if (path === "/v1/notices") return json(await notices(env, prof.uid));
         if (path === "/v1/activity") { const a = await activity(env, prof.uid, q.get("post")); return a ? json(a) : bad("post", 404); }
         if (path === "/v1/user") {
@@ -520,6 +569,10 @@ export default {
       const prof = await auth(env, uid, body.key);
       if (!prof) return bad("auth", 401);
 
+      if (["/v1/like", "/v1/react", "/v1/comment", "/v1/vote"].includes(path)) {
+        const photo = await env.DB.prepare("SELECT id, kind, uid, day, scope, person, hidden, deleted FROM posts WHERE id = ?1").bind(String(body.post)).first();
+        if (!photo || photo.deleted || photo.hidden || (photo.kind !== "story" && !(await canReadPhoto(env, uid, photo, now)))) return bad("post", 404);
+      }
       switch (path) {
         case "/v1/profile": {
           const sets = [], args = [];
@@ -551,8 +604,11 @@ export default {
           }
           return json({ ok: true });
         }
+        case "/v1/album/photo":
         case "/v1/post": {
-          const kind = body.kind === "story" ? "story" : "today";
+          const album = path === "/v1/album/photo";
+          const kind = album ? "album" : body.kind === "story" ? "story" : "today";
+          if (album && !/^[a-f0-9-]{36}$/i.test(body.shotID || "")) return bad("shotID");
           const img = String(body.img || "");
           if (img.length < 100 || img.length > 1500000) return bad("img");
           const day = dayOf(now);
@@ -561,14 +617,21 @@ export default {
             if (ex) return bad("already", 409);   // 今日の1枚は上げたら変えられない
           }
           let pa = null, pb = null;
-          if (kind === "story" && body.poll && body.poll.a && body.poll.b) {
-            pa = String(body.poll.a).trim().slice(0, 16); pb = String(body.poll.b).trim().slice(0, 16);
+          if (kind !== "today" && body.poll && body.poll.a && body.poll.b) {
+            pa = Array.from(String(body.poll.a).trim()).slice(0, 18).join("");
+            pb = Array.from(String(body.poll.b).trim()).slice(0, 18).join("");
+            if (!pa || !pb || pa === pb) return bad("poll");
             if (ngBad(pa) || ngBad(pb)) return bad("ng");
           }
-          const id = rid();
-          await env.DB.prepare(`INSERT INTO posts (id, uid, kind, day, created, scope, person, img, poll_a, poll_b) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`)
-            .bind(id, uid, kind, day, now, body.scope === "friends" ? "friends" : "all", body.person ? 1 : 0, img, pa, pb).run();
-          return json({ ok: true, id });
+          // 同じ撮影を通信エラー後に再送しても二重投稿しない。削除した写真も復元しない。
+          const id = album ? (await sha(uid + ":" + body.shotID.toLowerCase())).slice(0, 32) : rid();
+          if (album && body.day !== day) {
+            const old = await env.DB.prepare("SELECT day FROM posts WHERE id = ?1 AND uid = ?2").bind(id, uid).first();
+            return old ? json({ ok: true, id, day: old.day }) : bad("day_changed", 409);
+          }
+          await env.DB.prepare(`INSERT INTO posts (id, uid, kind, day, created, scope, person, img, poll_a, poll_b) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(id) DO NOTHING`)
+            .bind(id, uid, kind, day, now, body.person || body.scope === "friends" ? "friends" : "all", body.person ? 1 : 0, img, pa, pb).run();
+          return json({ ok: true, id, day });
         }
         case "/v1/post/delete": {
           await env.DB.prepare(`UPDATE posts SET deleted = 1 WHERE id = ?1 AND uid = ?2`).bind(String(body.post), uid).run();

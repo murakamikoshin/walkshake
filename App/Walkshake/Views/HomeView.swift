@@ -1,77 +1,65 @@
 import SwiftUI
 import CoreLocation
 
-/// 01 ホーム／06 翌朝／40 最初のすれ違いの前／41 オフライン
-/// すれ違いも投稿もない日は自分の写真、それ以外はストーリー欄とフィード。
 struct HomeView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
 
-    private var feed: [Post] { (app.home?.feed ?? []).filter { $0.kind == "today" } }
-    /// 今日すれ違った人（投稿の有無に関係なく全員・重複なし）
-    private var met: [Person] { app.home?.people ?? [] }
-    /// ストーリー欄：見られるストーリーがある人だけ（友達が先）
-    private var storyPeople: [Person] { met.filter(\.hasStory).sorted { ($0.friend ? 1 : 0) > ($1.friend ? 1 : 0) } }
-
     var body: some View {
         TimelineView(.everyMinute) { context in
-            content(at: context.date)
-                .onChange(of: Day.today(context.date)) { _, _ in
-                    Task { await app.refreshAll() }
-                }
-        }
-    }
-
-    private func content(at date: Date) -> some View {
-        ZStack(alignment: .bottom) {
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     LocationNotice()
-                    if let home = app.home, home.showsJournal {
-                        JournalView(journal: HomeJournal(date: date, me: app.me))
-                    } else if app.home == nil {
-                        if app.offline {
-                            Nothing(icon: "swap", title: "接続できません", hint: "通信環境を確認してください。") {
-                                Btn("再読み込み") { Task { await app.refreshAll() } }
-                            }
+                    if let home = app.home, home.day == Day.today(context.date) {
+                        let records = home.records
+                        if records.isEmpty && home.people.isEmpty {
+                            JournalView(journal: HomeJournal(date: context.date, me: app.me))
                         } else {
-                            ProgressView().tint(Theme.text).frame(maxWidth: .infinity, minHeight: 240)
+                            header(home.people)
+                            if records.isEmpty {
+                                Nothing(icon: "near", title: "みんなの写真を待っています",
+                                        hint: "今日すれ違った人がこのあと追加する写真も、ここに届きます。") {
+                                    Btn("今日の記録に写真を追加") { nav.take(app) }
+                                }
+                            }
+                            ForEach(Array(records.enumerated()), id: \.element.id) { n, record in
+                                PostCard(record: record).padding(.horizontal, 16)
+                                if n == 4 && records.count > 5 { AdCard() }
+                            }
+                        }
+                    } else if app.offline {
+                        Nothing(icon: "swap", title: "接続できません", hint: "通信環境を確認してください。") {
+                            Btn("再読み込み") { Task { await app.refreshAll() } }
                         }
                     } else {
-                        Tray(people: storyPeople)
-                        if !met.isEmpty { TodayCount(count: met.count) }
-                        if feed.isEmpty {
-                            // すれ違いはあるが、今日の1枚がまだ誰からも届いていない
-                            Nothing(icon: "near", title: "\(met.count)人とすれ違いました", hint: "今日の1枚が投稿されると、ここに並びます。") {
-                                Btn("すれ違った人を見る", kind: .minor) { nav.select(.encounters) }
-                                if app.me?.currentPost(at: date) == nil { Btn("今日の1枚を撮る") { nav.take(app) } }
-                            }
-                        } else {
-                            ForEach(Array(feed.enumerated()), id: \.element.id) { k, p in
-                                PostCard(post: p)
-                                if k == 4 && feed.count > 5 { AdCard() }
-                            }
-                            Color.clear.frame(height: 24)
-                        }
+                        ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 240)
                     }
                 }
             }
             .refreshable { await app.refreshAll() }
-
-            // .overlaycam：未投稿で、写真が並んでいるときだけ
-            if app.me?.currentPost(at: date) == nil && !feed.isEmpty {
-                Button { nav.take(app) } label: {
-                    Icon(name: "camera", size: 27).foregroundColor(Color(hex: 0x121212))
-                        .frame(width: 60, height: 60).background(Circle().fill(Color.white))
-                        .shadow(color: .black.opacity(0.4), radius: 10, y: 5)
-                }
-                .buttonStyle(PressStyle())
-                .padding(.bottom, 17)
-                .accessibilityLabel("今日の1枚を撮る")
-                .transition(.scale.combined(with: .opacity))
-            }
         }
-        .animation(.easeOut(duration: 0.2), value: app.me?.currentPost(at: date) == nil)
+    }
+
+    private func header(_ people: [Person]) -> some View {
+        HStack {
+            Text("今日の記録").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            Button { nav.select(.encounters) } label: {
+                HStack(spacing: 5) {
+                    HStack(spacing: -7) {
+                        ForEach(people.prefix(3)) { person in
+                            Avatar(uid: person.uid, name: person.name, iconv: person.iconv, size: 24)
+                                .clipShape(Circle()).overlay(Circle().stroke(.black, lineWidth: 1.5))
+                        }
+                    }
+                    Text("\(people.count)人とすれ違った").font(.caption)
+                    Icon(name: "right", size: 14)
+                }
+                .frame(minHeight: 44).foregroundStyle(Theme.quiet)
+            }
+            .accessibilityLabel("今日すれ違った\(people.count)人の一覧")
+        }
+        .padding(.horizontal, 16).frame(minHeight: 54)
     }
 }
 
@@ -100,67 +88,6 @@ struct LocationNotice: View {
     }
 }
 
-/// .rail：あなた（＋）・近くの人と・すれ違った人（友達は緑の枠、見た人は暗い枠）
-struct Tray: View {
-    @EnvironmentObject var app: AppModel
-    @EnvironmentObject var nav: Nav
-    let people: [Person]
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 12) {
-                Button { nav.take(app, story: true) } label: {
-                    item(label: "あなた") {
-                        Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 62)
-                            .frame(width: 66, height: 66)
-                            .overlay(alignment: .bottomTrailing) {
-                                Text("+").font(.system(size: 18, weight: .bold)).foregroundColor(Color(hex: 0x101011))
-                                    .frame(width: 20, height: 20).background(Circle().fill(Color.white))
-                                    .overlay(Circle().stroke(Color.black, lineWidth: 3))
-                                    .offset(x: 1, y: 1)
-                            }
-                    }
-                }
-                .accessibilityLabel("ストーリーを撮る")
-                Button { nav.push(.near) } label: {
-                    item(label: "近くの人と") {
-                        RoundedRectangle(cornerRadius: 66 * 0.3, style: .continuous).fill(Theme.well).frame(width: 66, height: 66)
-                            .overlay(Icon(name: "near", size: 27))
-                    }
-                }
-                .accessibilityLabel("近くの人と")
-                ForEach(people) { p in
-                    let seen = isSeen(p)
-                    Button { nav.story = StoryStart(uid: p.uid) } label: {
-                        item(label: p.name) {
-                            Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 56)
-                                .frame(width: 66, height: 66)
-                                .overlay(RoundedRectangle(cornerRadius: 66 * 0.3, style: .continuous)
-                                    .strokeBorder(seen ? Theme.ringRead : (p.friend ? Theme.acc : Theme.text), lineWidth: 2))
-                        }
-                    }
-                    .accessibilityLabel("\(p.name)\(p.friend ? "、友達" : "")のストーリー\(seen ? "、見た" : "")")
-                }
-            }
-            .buttonStyle(PressStyle())
-            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 14)
-        }
-    }
-
-    private func isSeen(_ p: Person) -> Bool {
-        p.stories.isEmpty ? app.seenStories.contains("p:" + p.uid + Day.today()) : p.stories.allSatisfy { app.seenStories.contains($0.id) }
-    }
-
-    private func item<C: View>(label: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(spacing: 6) {
-            c()
-            Text(label).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.tail)
-        }
-        .frame(width: 66)
-        .foregroundColor(Theme.text)
-    }
-}
-
 /// .nothing：真ん中にアイコン42・見出し・説明・ボタン
 struct Nothing<Buttons: View>: View {
     let icon: String
@@ -180,23 +107,22 @@ struct Nothing<Buttons: View>: View {
     }
 }
 
-/// .post：上に線・アイコン36・名前と補足・…／4:5の写真（ダブルタップでいいね）／いいね・リアクション・コメント・今日だけ
+/// いいね、投票、コメント、通報は開いている写真だけに対して行う。
 struct PostCard: View {
     @EnvironmentObject var app: AppModel
-    @EnvironmentObject var nav: Nav
-    let post: Post
+    let record: DayRecord
+    @State private var selection: String?
     @State private var burst = false
     @State private var menu = false
     @State private var react = false
     @State private var comment = false
     @State private var limit = false
-    @State private var singleTap: DispatchWorkItem?
 
+    private var post: Post { record.photos.first { $0.id == selection } ?? record.photos[0] }
     private var sub: String {
-        var t: [String] = []
-        if post.friend { t.append("友達") } else if post.times >= 2 { t.append(post.times <= 3 ? "\(post.times)回目" : "4回目+") }
-        t.append(post.date.ago)
-        return t.joined(separator: " · ")
+        if post.friend { return "友達" }
+        if post.times == 1 { return "初めてのすれ違い" }
+        return post.times > 3 ? "4回以上のすれ違い" : "\(post.times)回目のすれ違い"
     }
 
     var body: some View {
@@ -204,31 +130,30 @@ struct PostCard: View {
             Rectangle().fill(Theme.postLine).frame(height: 1)
             HStack(spacing: 10) {
                 Avatar(uid: post.uid, name: post.name, iconv: post.iconv, size: 36)
+                    .padding(4)
+                    .overlay(RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(app.hasNewPhotos(record) ? Theme.acc : .clear, lineWidth: 2))
+                    .accessibilityLabel(app.hasNewPhotos(record) ? "写真の追加あり" : "プロフィール写真")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(post.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
-                    Text(sub).font(.system(size: 12)).foregroundColor(Theme.quiet).lineLimit(1)
+                    Text(post.name).font(.subheadline.bold()).lineLimit(1)
+                    Text(sub).font(.caption).foregroundStyle(Theme.quiet)
                 }
                 Spacer(minLength: 0)
-                IconButton(name: "dots", label: "投稿のメニュー") { menu = true }
+                IconButton(name: "dots", label: "この写真のメニュー") { menu = true }
             }
-            .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 7).frame(minHeight: 56)
+            .frame(minHeight: 65)
 
-            PostImage(id: post.id, aspect: 4.0 / 5.0)
-                .overlay { Burst(on: $burst) }
-                .onTapGesture(count: 2) {
-                    singleTap?.cancel()
-                    if !post.liked { app.setLike(post, true) }
-                    haptic(.medium)
-                    burst = true
-                }
-                .onTapGesture {
-                    // 1回のタップは写真を大きく（ダブルタップと区別するため少し待つ）
-                    let w = DispatchWorkItem { nav.photo = PhotoZoom(id: post.id) }
-                    singleTap = w
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.27, execute: w)
-                }
-                .accessibilityLabel("\(post.name)の今日の1枚。押すと大きく表示")
-                .accessibilityAddTraits(.isButton)
+            RecordPager(ids: record.photos.map(\.id), selection: $selection) { id in
+                guard let item = record.photos.first(where: { $0.id == id }) else { return }
+                if !item.liked { app.setLike(item, true) }
+                haptic(.medium)
+                burst = true
+            }
+            .overlay { Burst(on: $burst) }
+            .onChange(of: post.id, initial: true) { _, id in
+                if id == record.latest.id { app.markRead(record) }
+            }
+            if let poll = post.poll { pollCard(post, poll).padding(.top, 10) }
 
             HStack(spacing: 0) {
                 IconButton(name: post.liked ? "heart.fill" : "heart", size: 25, label: post.liked ? "いいねを外す" : "いいね", tint: post.liked ? Theme.red : Theme.text) {
@@ -244,53 +169,67 @@ struct PostCard: View {
                 .accessibilityLabel("リアクション")
                 if post.canComment { IconButton(name: "chat", label: "コメント") { comment = true } }
                 Spacer(minLength: 0)
-                Button { if !post.friend { limit = true } } label: {
+                Button { limit = true } label: {
                     HStack(spacing: 5) {
                         Icon(name: post.friend ? "group" : "moon", size: 15)
-                        Text(post.friend ? "友達" : "今日だけ").font(.system(size: 12))
+                        Text("今日の24時まで").font(.system(size: 12))
                     }
                     .foregroundColor(Theme.time).frame(minHeight: 44).padding(.trailing, 9)
                 }
                 .buttonStyle(PressStyle())
             }
-            .padding(.horizontal, 8).padding(.vertical, 1).frame(minHeight: 49)
+            .frame(minHeight: 52)
             .foregroundColor(Theme.text)
         }
-        .padding(.bottom, 7)
+        .padding(.bottom, 4)
         .sheet(isPresented: $menu) { PostMenuSheet(uid: post.uid, name: post.name, postID: post.id) }
         .sheet(isPresented: $react) { ReactionSheet(current: post.reaction) { e in app.react(post, e); haptic() } }
         .sheet(isPresented: $comment) { CommentSheet(post: post) }
         .sheet(isPresented: $limit) { LimitSheet() }
     }
-}
 
-/// 今日のすれ違い人数（ホーム上部）。押すと今日すれ違った人の一覧
-struct TodayCount: View {
-    @EnvironmentObject var nav: Nav
-    let count: Int
-    var body: some View {
-        Button { nav.select(.encounters) } label: {
-            HStack(spacing: 10) {
-                Text("今日").font(.system(size: 15, weight: .bold))
-                Text("\(count)人とすれ違った").font(.system(size: 13)).foregroundColor(Theme.quiet)
-                Spacer(minLength: 0)
-                Icon(name: "right", size: 16).foregroundColor(Theme.quiet)
+    private func pollCard(_ c: Post, _ poll: Poll) -> some View {
+            VStack(spacing: 6) {
+                ForEach(0..<2, id: \.self) { k in
+                    let label = k == 0 ? poll.a : poll.b
+                    Button {
+                        guard c.vote < 0 else { return }
+                        haptic(); Task { await app.vote(c, k) }
+                    } label: {
+                        ZStack(alignment: .leading) {
+                            if let pct = c.pollPct {
+                                GeometryReader { b in Rectangle().fill(Theme.pollBar).frame(width: b.size.width * CGFloat(pct[k]) / 100) }
+                                    .transition(.opacity)
+                            }
+                            HStack {
+                                Text(label + (c.vote == k ? " ✓" : "")).lineLimit(1)
+                                Spacer()
+                                if let pct = c.pollPct { Text("\(pct[k])%") }
+                            }
+                            .font(.system(size: 16, weight: .semibold)).foregroundColor(Color(hex: 0x161616))
+                            .padding(.horizontal, 16)
+                        }
+                        .frame(minHeight: 48)
+                        .background(Theme.pollOption)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                    .buttonStyle(PressStyle())
+                }
             }
-            .padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .foregroundColor(Theme.text)
-        .padding(.bottom, 4)
-        .accessibilityLabel("今日\(count)人とすれ違った。一覧を見る")
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white))
+            .animation(.easeOut(duration: 0.3), value: c.pollPct)
     }
+
 }
 
-/// 今日すれ違った人の一覧：アイコン（ストーリーがある人は枠）・名前・すれ違った回数。時刻や場所は出さない
+/// 今日すれ違った人の一覧：アイコン（追加写真がある人は緑の枠）・名前・すれ違った回数。時刻や場所は出さない
 struct EncountersView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
     var body: some View {
-        let list = (app.home?.people ?? []).sorted { ($0.friend ? 1 : 0, $0.hasStory ? 1 : 0) > ($1.friend ? 1 : 0, $1.hasStory ? 1 : 0) }
+        let list = app.home?.people ?? []
+        let albums = Dictionary(uniqueKeysWithValues: (app.home?.records ?? []).map { ($0.id, $0) })
         PageScreen(title: "今日すれ違った人", tabRoot: true) {
             Text("\(list.count)人").font(.h3)
             if list.isEmpty {
@@ -300,26 +239,33 @@ struct EncountersView: View {
             } else {
                 Block {
                     ForEach(list) { p in
-                        Button { if p.hasStory { nav.story = StoryStart(uid: p.uid) } } label: {
+                        let album = albums[p.uid]
+                        let available = album != nil
+                        let updated = album.map { app.hasNewPhotos($0) } ?? false
+                        Button { if available { nav.push(.personRecord(p.uid)) } } label: {
                             HStack(spacing: 10) {
                                 Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 38)
                                     .frame(width: 46, height: 46)
                                     .overlay(RoundedRectangle(cornerRadius: 46 * 0.3, style: .continuous)
-                                        .strokeBorder(p.hasStory ? (p.friend ? Theme.acc : Theme.text) : .clear, lineWidth: 2))
+                                        .strokeBorder(updated ? Theme.acc : (available ? Theme.ringRead : .clear), lineWidth: 2))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(p.name).font(.subheadline.bold()).lineLimit(1)
                                     Text(sub(p)).font(.footnote).foregroundColor(Theme.quiet)
                                 }
                                 Spacer(minLength: 0)
-                                if p.hasStory { Icon(name: "right", size: 16).foregroundColor(Theme.quiet) }
+                                if let album {
+                                    Text("\(album.photos.count)枚").font(.footnote)
+                                        .foregroundStyle(updated ? Theme.acc : Theme.quiet)
+                                    Icon(name: "right", size: 16).foregroundColor(Theme.quiet)
+                                }
                             }
                             .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 55).contentShape(Rectangle())
                         }
                         .buttonStyle(PressStyle())
                         .foregroundColor(Theme.text)
-                        .allowsHitTesting(p.hasStory)
-                        .accessibilityRemoveTraits(p.hasStory ? [] : .isButton)
-                        .accessibilityLabel("\(p.name)、\(sub(p))\(p.hasStory ? "、ストーリーあり" : "")")
+                        .allowsHitTesting(available)
+                        .accessibilityRemoveTraits(available ? [] : .isButton)
+                        .accessibilityLabel("\(p.name)、\(sub(p))\(available ? "、今日の記録あり" : "")")
                     }
                 }
             }
@@ -346,7 +292,7 @@ struct PhotoViewer: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.opacity(1 - min(0.6, abs(drag.height) / 400)).ignoresSafeArea()
-            PostImage(id: id, aspect: 4.0 / 5.0)
+            RecordImage(id: id, fit: true)
                 .scaleEffect(scale)
                 .offset(drag)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

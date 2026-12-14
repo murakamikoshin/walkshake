@@ -13,8 +13,8 @@ const groups = [
       [
         'home',
         'ホーム',
-        '画面上部のアイコンからストーリーへ。投稿の「今日だけ」を押すと、朝4時に切り替わることが分かります。',
-        'story,camera,me,empty',
+        '1人1枠。写真を横にスワイプして、すれ違う前と後の記録を見られます。日本時間の0時に切り替わります。',
+        'record,camera,me,empty',
       ],
       [
         'reveal',
@@ -23,9 +23,9 @@ const groups = [
         'home,share',
       ],
       [
-        'story',
-        'ストーリー',
-        '左右のタップで次と前へ。長押しで停止。友達には個別のコメントが送れます。',
+        'record',
+        '今日の記録',
+        '1日に何枚でも追加できます。横にスワイプするか、下の写真を押すと切り替わります。',
         'home,poll,comment',
       ],
       [
@@ -43,13 +43,13 @@ const groups = [
       [
         'tomorrow',
         '翌朝のホーム',
-        '朝4時に日付が切り替わった状態。友達以外の「今日の1枚」は、すれ違った日だけ見られます。',
+        '日付が変わると、前日の写真はホームから消えます。自分の記録は「自分」に残ります。',
         'home,empty,friendPost',
       ],
       [
         'friendPost',
         '友達の投稿',
-        '友達の今日の1枚は、すれ違わなくても届きます。コメントは本人にだけ届きます。',
+        '友達の今日の記録は、すれ違わなくても届きます。コメントは本人にだけ届きます。',
         'comment,menu',
       ],
     ],
@@ -59,30 +59,35 @@ const groups = [
     [
       [
         'camera',
-        '今日の1枚',
+        '今日の記録',
         '画面いっぱいに写真を表示し、操作は写真に重ねます。左下のサムネイルでサンプルを切り替えられます。',
-        'review,storyCam,denied',
+        'review,addPhoto,denied',
       ],
       [
         'review',
         '撮影後の確認',
-        '「フィルター」から60種類の加工と強さを選べます。今日の1枚は確定前に一度確認します。',
+        '「フィルター」から60種類の加工と強さを選べます。今日の記録は確定前に一度確認します。',
         'looks,confirm,face,textWarn',
       ],
-      ['confirm', '投稿の確定', '1日1回の制限と変更できないことを送信前に伝えます。', 'posted,failed'],
+      [
+        'confirm',
+        '投稿の確定',
+        '写真ごとに公開範囲を確かめます。日本時間の今日の24時まで見られます。',
+        'posted,failed',
+      ],
       [
         'posted',
         '投稿済み',
-        '下の「撮る」からストーリーが開きます。自分の投稿と反応は「自分」から。',
-        'storyCam,me',
+        '「撮る」から次の写真を追加できます。自分の記録は日ごとにまとまります。',
+        'addPhoto,me',
       ],
       [
-        'storyCam',
-        'ストーリー撮影',
-        'すれ違った時点ですでに公開中のストーリーが届きます。投稿から24時間で消えます。',
-        'poll,story',
+        'addPhoto',
+        '写真を追加',
+        '2枚目以降は同じ日の記録に追加。写真ごとに公開範囲と投票を設定できます。',
+        'poll,record',
       ],
-      ['poll', '投票の編集', '短い選択肢を2つ設定。投票後は割合が表示されます。', 'story,storyCam'],
+      ['poll', '投票の編集', '短い選択肢を2つ設定。投票後は割合が表示されます。', 'record,addPhoto'],
       [
         'face',
         '人物の写り込み',
@@ -103,7 +108,7 @@ const groups = [
       [
         'me',
         '自分',
-        '自分の記録、写真とストーリーを集約。投稿を選ぶと反応を確認できます。',
+        '日付ごとに写真をまとめています。記録を開いて写真ごとの反応を確認できます。',
         'activity,edit,places,share',
       ],
       [
@@ -237,7 +242,7 @@ const groups = [
       [
         'empty',
         '最初のすれ違いの前',
-        '夕方のホームです。今日の1枚を撮って投稿すると、同じ位置に自分の写真が表示されます。',
+        '夕方のホームです。今日の記録を撮って投稿すると、同じ位置に自分の写真が表示されます。',
         'journal,tomorrow,daytime,evening',
       ],
       ['offline', 'オフライン', '再読み込みでフィードに戻れます。', 'home,failed'],
@@ -266,7 +271,7 @@ const groups = [
         '撮影した写真を保持し、再送か確認画面への復帰を選べます。',
         'review,posted',
       ],
-      ['ad', 'スポンサー枠', '投稿との区別を明示。実広告の配信や計測は行いません。', 'home,story'],
+      ['ad', 'スポンサー枠', '投稿との区別を明示。実広告の配信や計測は行いません。', 'home,record'],
     ],
   ],
   [
@@ -275,12 +280,12 @@ const groups = [
       [
         'encounters',
         '今日すれ違った人',
-        '投稿していない人も人数に含みます。枠のある人を押すとストーリーが開きます。',
+        '写真がある人は記録を開けます。緑の枠は未確認の追加分です。',
         'empty,home,friends',
       ],
       [
         'journal',
-        '自分の今日の1枚',
+        '自分の今日の記録',
         '撮影後のホームです。自分の写真をタップして拡大できます。振り返りは本人にだけ表示します。',
         'empty,daytime,tomorrow,evening',
       ],
@@ -293,14 +298,14 @@ const groups = [
       [
         'evening',
         '夜のホーム',
-        '夜は街の灯りを背景に。下の3つのボタンからストーリー撮影、近くの人の検出、招待へ進めます。',
+        '夜は街の灯りを背景に。下の3つのボタンから自分の記録、近くの人の検出、招待へ進めます。',
         'tomorrow,daytime,empty,journal',
       ],
       [
         'looks',
         'フィルター',
         '10系統から選んで強さを調整。写真を長押しすると原画に戻ります。色味はブラウザでの近似です。',
-        'review,storyCam,journal',
+        'review,addPhoto,journal',
       ],
     ],
   ],
@@ -348,8 +353,12 @@ function initial() {
     edit: defaults(),
     scope: false,
     post: null,
-    myStory: null,
-    mode: 'today',
+    removed: [],
+    mine: [],
+    positions: {},
+    albumOwner: 'mine',
+    meta: {},
+    serial: 0,
     poll: ['朝の散歩', '夕方の散歩'],
     vote: -1,
     likes: {},
@@ -378,11 +387,7 @@ let state = initial(),
   historyStack = [],
   timer,
   loop,
-  toastTimer,
-  storyStart = 0,
-  held = false,
-  holdAt = 0,
-  preview = false;
+  toastTimer;
 const paths = {
   home: 'M3 10 12 2l9 8v11h-6v-7H9v7H3Z',
   plus: 'M12 5v14M5 12h14',
@@ -490,14 +495,14 @@ function journal() {
   const cover = covers[state.cover || 'empty'][0];
   const shortcut = (action, n, label) => btn(action, '<span>' + icon(n, 22) + '</span>' + label, '');
   const today = state.post
-    ? btn('zoom:' + state.post, photo(state.post), 'myPhoto', '今日の1枚を拡大') +
-      '<div class="journalCaption"><b>今日の1枚</b>' +
+    ? btn('openMine', photo(state.post), 'myPhoto', '今日の記録を開く') +
+      '<div class="journalCaption"><b>今日の記録</b>' +
       flex +
-      btn('detail:' + state.post, '反応を見る' + icon('right', 16), 'row hit') +
+      btn('camera', '写真を追加' + icon('right', 16), 'row hit') +
       '</div>'
     : photo(cover, 'scenery') +
       '<div class="journalCTA"><h2>今日は、どこへ行こう。</h2>' +
-      btn('camera', icon('camera', 21) + '今日の1枚を撮る') +
+      btn('camera', icon('camera', 21) + '最初の1枚を撮る') +
       '</div>';
   const memory = state.memories
     ? '<section class="memories"><h3>あの日の写真</h3><div>' +
@@ -506,7 +511,10 @@ function journal() {
         ['cross', '1か月前'],
         ['eye', '1年前'],
       ]
-        .map(([src, title]) => btn('zoom:' + src, photo(src) + title, '', title + 'の写真を拡大'))
+        .filter(([_, title]) => !state.removed.includes(title))
+        .map(([src, title]) =>
+          btn('past:' + src + ',' + title, photo(src) + title, '', title + 'の記録を開く'),
+        )
         .join('') +
       '</div></section>'
     : '';
@@ -518,7 +526,7 @@ function journal() {
     '<div class="journalHero">' +
     today +
     '</div><div class="shortcuts">' +
-    shortcut('storyCam', 'plus', 'ストーリー') +
+    shortcut('me', 'grid', '自分の記録') +
     shortcut('near', 'near', '近くの人と') +
     shortcut('invite', 'share', '友達を誘う') +
     '</div>' +
@@ -527,36 +535,39 @@ function journal() {
   );
 }
 function encounters() {
-  const ids = state.noEncounters ? [] : storyOrder();
+  const ids = state.noEncounters ? [] : metOrder();
   const rows = ids
-    .map((i) =>
-      btn(
+    .map((i) => {
+      const n = albums[i].length;
+      const label = (friend(i) ? '友達 · ' : '') + (i === 0 ? '2回目' : '初めて');
+      if (!n) return person(i, label, '');
+      return btn(
         'watch:' + i,
         '<span class="encounterRing ' +
-          (friend(i) ? 'friend' : '') +
+          (unread(i) ? 'friend' : '') +
           '">' +
           avatar(people[i][0], 38) +
           '</span><span class="grow">' +
           people[i][1] +
           '<small>' +
-          (friend(i) ? '友達 · ' : '') +
-          (i === 0 ? '2回目' : '初めて') +
-          '</small></span>' +
+          label +
+          '</small></span><small>' +
+          n +
+          '枚</small>' +
           icon('right', 16),
         'row item',
-      ),
-    )
+      );
+    })
     .join('');
-  const extra = !state.noEncounters && !state.hide[3] ? person(3, '初めて', '') : '';
   return tabPage(
     'encounters',
     '今日すれ違った人',
     '<h3>' +
-      (ids.length + Number(!!extra)) +
+      ids.length +
       '人</h3>' +
       gap +
-      (ids.length || extra
-        ? '<div class="block">' + rows + extra + '</div>'
+      (ids.length
+        ? '<div class="block">' + rows + '</div>'
         : art('cross', 'near') +
           '<p class="hint">今日すれ違った人がここに並びます。近くに友達がいたら、二人で試せます。</p>' +
           gap +
@@ -573,28 +584,6 @@ function zoom(file) {
   );
   $('modal').querySelector('button').focus({ preventScroll: true });
 }
-function tray(ids) {
-  return (
-    '<div class="rail">' +
-    btn(
-      'storyCam',
-      `<span class="ring self">${avatar(state.avatar, 62)}<i class="plus">+</i></span><span>あなた</span>`,
-      '',
-    ) +
-    btn('near', '<span class="feature">' + icon('near', 27) + '</span><span>近くの人と</span>', '') +
-    ids
-      .map((i) =>
-        btn(
-          'watch:' + i,
-          `<span class="ring ${state.seen[i] ? 'read' : friend(i) ? 'friend' : ''}">${avatar(people[i][0], 56)}</span><span>${people[i][1]}</span>`,
-          '',
-          people[i][1] + (friend(i) ? '、友達' : '') + 'のストーリー',
-        ),
-      )
-      .join('') +
-    '</div>'
-  );
-}
 const friend = (i) => state.friends.includes(i);
 const love = (i) =>
   btn(
@@ -604,12 +593,60 @@ const love = (i) =>
     state.likes[i] ? 'いいねを外す' : 'いいね',
   );
 const react = (i) => btn('react:' + i, state.react[i] || icon('reaction', 24), 'icon', 'リアクション');
+const albums = [
+  ['morning', 'street', 'cat', 'sky'],
+  ['coffee'],
+  ['sky', 'cross'],
+  [],
+  ['rain', 'night'],
+  ['tail'],
+];
+const unread = (i) => albums[i].length > 1 && !state.seen[i];
+const pos = (who) => state.positions[who] ?? 0;
+function gallery(who, files) {
+  const j = pos(who),
+    src = files[j];
+  const start = Math.max(0, Math.min(j - 3, files.length - 7));
+  const pager =
+    files.length > 1
+      ? `<span class="fraction">${j + 1} / ${files.length}</span><div class="pips">${files
+          .slice(start, start + 7)
+          .map((_, n) =>
+            btn(
+              'slide:' + who + '-' + (start + n),
+              '',
+              n + start === j ? 'on' : '',
+              n + start + 1 + '枚目',
+            ),
+          )
+          .join('')}</div>`
+      : '';
+  const a =
+    who === 'mine' || who === 'past'
+      ? 'data-do="zoom:' + src + '"'
+      : 'data-picture="' + (Number(who) * 10 + j) + '"';
+  return `<div class="album" data-album="${who}"><button ${a} data-src="${src}" aria-label="写真を拡大">${photo(src)}</button>${pager}</div>`;
+}
+function slide(who, n) {
+  const list = who === 'mine' ? state.mine : who === 'past' ? state.past : albums[who];
+  if (n < 0 || n >= list.length) return;
+  state.positions[who] = n;
+  if (n === list.length - 1) state.seen[who] = true;
+  show(activeView, false, true);
+}
 function post(i) {
-  let [av, name, ph, sub] = people[i],
-    f = friend(i);
-  return `<article class="post"><div class="row author">${avatar(av, 36)}<div class="grow"><b>${name}</b><span class="small">${f ? '友達 · ' : ''}${sub.replace('友達 · ', '')}</span></div>${ib('options:' + i, 'dots', '投稿のメニュー')}</div>
- <button data-picture="${i}" class="heroBtn" aria-label="${name}の写真を大きく見る">${photo(ph, 'hero', name + 'の今日の1枚')}</button>
- <div class="action">${love(i)}${react(i)}${f ? ib('reply:' + i, 'chat', 'コメント') : ''}${flex}${btn('limit', icon(f ? 'group' : 'moon', 15) + (f ? '友達' : '今日だけ'), 'time')}</div></article>`;
+  const [av, name] = people[i],
+    f = friend(i),
+    j = pos(i),
+    photoKey = 10 * i + j;
+  const info = f ? '友達' : i === 0 ? '2回目のすれ違い' : '初めてのすれ違い';
+  const poll =
+    i === 1
+      ? `<div class="poll recordPoll">${['ラテ', 'ブラック'].map((text, k) => btn('vote:' + k, `<i style="width:${state.vote < 0 ? 0 : k ? 36 : 64}%"></i>${text}${state.vote === k ? ' ✓' : ''}<span>${state.vote < 0 ? '' : (k ? 36 : 64) + '%'}</span>`, '')).join('')}</div>`
+      : '';
+  return `<article class="post"><div class="row author"><span class="outlineFace ${unread(i) ? 'unread' : ''}">${avatar(av, 36)}</span><div class="grow"><b>${name}</b><span class="small">${info}</span></div>${ib('options:' + i, 'dots', 'この写真のメニュー')}</div>
+ ${gallery(i, albums[i])}${poll}
+ <div class="action">${love(photoKey)}${react(photoKey)}${f ? ib('reply:' + i, 'chat', 'コメント') : ''}${flex}${btn('limit', icon(f ? 'group' : 'moon', 15) + '今日の24時まで', 'time')}</div></article>`;
 }
 function feed(key) {
   const offline = key === 'offline';
@@ -623,8 +660,9 @@ function feed(key) {
           : state.onlySora
             ? [3]
             : [0, 1, 2, 3, 4, 5]
-  ).filter((i) => !state.hide[i]);
-  const empty = !offline && !ids.length;
+  ).filter((i) => !state.hide[i] && albums[i].length);
+  const met = state.noEncounters || offline ? [] : metOrder();
+  const empty = !offline && !ids.length && !met.length;
   const list = offline
     ? '<div class="nothing">' +
       icon('swap', 42) +
@@ -633,21 +671,26 @@ function feed(key) {
       '</div>'
     : empty
       ? journal()
-      : ids.map((i, k) => post(i) + (k === 4 && ids.length > 5 ? ad() : '')).join('');
-  const met = state.noEncounters || offline ? [] : metOrder();
+      : !ids.length
+        ? '<div class="nothing"><h3>みんなの写真を待っています</h3><p class="hint">今日すれ違った人がこのあと追加する写真も、ここに届きます。</p>' +
+          btn('camera', '写真を撮る') +
+          '</div>'
+        : ids.map((i, k) => post(i) + (k === 4 && ids.length > 5 ? ad() : '')).join('');
   const rail =
-    tray(met.filter((i) => i !== 3)) +
-    (met.length
-      ? btn(
-          'encounters',
-          '<b>今日</b><span class="small">' +
-            met.length +
-            '人とすれ違った</span>' +
-            flex +
-            icon('right', 16),
-          'todayCount row full',
-        )
-      : '');
+    '<div class="recordTitle"><h2>今日の記録</h2>' +
+    flex +
+    btn(
+      'encounters',
+      met
+        .slice(0, 3)
+        .map((i) => avatar(people[i][0], 24))
+        .join('') +
+        met.length +
+        '人とすれ違った' +
+        icon('right', 14),
+      'peopleCount',
+    ) +
+    '</div>';
   return (
     topBar() +
     '<div class="scroll">' +
@@ -657,9 +700,6 @@ function feed(key) {
     (empty || offline ? '' : rail) +
     list +
     '</div>' +
-    (!state.post && ids.length
-      ? btn('camera', icon('camera', 27), 'overlaycam hit', '今日の1枚を撮る')
-      : '') +
     tabs()
   );
 }
@@ -684,62 +724,55 @@ function metOrder() {
     .filter((i) => !state.hide[i])
     .sort((a, b) => Number(friend(b)) - Number(friend(a)));
 }
-function storyOrder() {
-  return metOrder().filter((i) => i !== 3);
-}
-function story() {
-  const i = state.selected,
-    [av, name, ph] = people[i],
-    own = preview;
-  const opts = own ? state.ownPoll : i === 1 ? ['ラテ', 'ブラック'] : null;
-  const vote = own ? state.ownVote : state.vote;
-  const poll = opts
-    ? `<div class="poll">${opts.map((s, k) => btn('vote:' + k, `<i style="width:${vote >= 0 ? (k ? 36 : 64) : 0}%"></i>${escapeText(s)} ${vote === k ? '✓' : ''}<span>${vote >= 0 ? (k ? 36 : 64) + '%' : ''}</span>`, '')).join('')}</div>`
-    : '';
-  return `<div class="story">${photo(own ? state.myStory : ph)}<div class="track"><span id="bar"></span></div>
- <header class="row">${avatar(own ? state.avatar : av, 36)}<b class="overflow">${own ? 'あなた' : name}</b><span class="small" style="color:#eee">${own ? '今' : people[i][3].split(' · ').pop()}</span>${flex}${own ? '' : storyOrder().indexOf(i) + 1 + ' / ' + storyOrder().length}${ib('back', 'close', '閉じる')}</header>
- ${btn('prev', '', 'step', '前へ')}${btn('next', '', 'step next', '次へ')}${poll}</div>
- <div class="row storybar">${own ? btn('deleteStory', 'ストーリーを削除', 'minor') : (friend(i) ? btn('reply:' + i, 'コメントする', 'outline') : '<span class="small">すれ違った人</span>') + flex + love(i) + react(i) + ib('options:' + i, 'dots', 'その他')}</div>`;
+function record() {
+  const who = state.albumOwner;
+  if (who !== 'mine' && who !== 'past')
+    return head('今日の記録') + '<div class="scroll">' + post(Number(who)) + '</div>';
+  const own = who === 'mine',
+    items = own ? state.mine : state.past;
+  if (!items.length) return page('今日の記録', btn('camera', '最初の1枚を撮る'));
+  const j = pos(who),
+    file = items[j],
+    meta = state.meta[file];
+  const strip = items
+    .map((src, k) => btn('slide:' + who + '-' + k, photo(src), k === j ? 'chosen' : '', k + 1 + '枚目'))
+    .join('');
+  return (
+    head(own ? '今日の記録' : 'あの日の記録', ib('removePhoto', 'dots', '写真のメニュー')) +
+    `<div class="scroll ownRecord"><div class="recordTitle"><h2>${own ? '12月15日 <small>火曜日</small>' : state.pastDate}</h2>${flex}${own ? btn('camera', icon('camera', 17) + '写真を追加', 'addPhoto') : ''}</div>
+ ${gallery(who, items)}
+ <div class="photoStrip">${strip}${own ? ib('camera', 'plus', '写真を追加') : ''}</div>
+ <div class="recordTools">${icon(meta?.limited ? 'group' : 'eye', 17)}${meta?.limited ? '友達だけ' : 'みんな'}${flex}${btn('detail:' + file, '反応を見る' + icon('right', 16), 'row hit')}</div></div>`
+  );
 }
 function camera(review = false) {
-  const today = state.mode === 'today',
-    person = state.picture === 'smile';
+  const person = state.picture === 'smile',
+    n = state.mine.length;
   const sticker = person
     ? '人が写っています。すれ違った人には表示されません。'
     : state.warning
       ? '名札や住所などの文字を確認してください。'
       : '';
-  const current = looks[state.edit.index];
-  const switcher =
-    btn('mode:today', '今日の1枚', today ? 'active' : '') +
-    btn('mode:story', 'ストーリー', !today ? 'active' : '');
+  const edit = looks[state.edit.index];
+  const thumbs =
+    state.mine
+      .slice(-2)
+      .map((x) => photo(x))
+      .join('') || icon('camera', 22);
+  const reviewTools = `<div class="editTools">${btn('editLook', icon('filters', 18) + (edit ? edit.name + ' ' + state.edit.amount + '%' : 'フィルター'), 'scope editLook')}${btn('poll', icon('poll', 18) + (state.addPoll ? '投票を編集' : '投票'), 'scope')}</div>
+ <div class="recordCommit"><div class="pair">${thumbs}</div><div><b>今日の記録</b><small>${n ? n + 1 + '枚目を追加' : '最初の1枚'}</small></div>${flex}${btn('confirm', n ? '追加する' : '投稿する', 'addPhoto')}</div>`;
+  const capture =
+    '<b class="shootTitle">' +
+    (n ? '今日の記録に追加' : '今日の記録') +
+    '</b><div class="tools">' +
+    btn('sample', avatar(state.picture === 'tail' ? 'coffee' : 'tail', 39), 'hit', '作例を変える') +
+    btn('snap', '', 'shutter', 'シャッター') +
+    ib('flip', 'swap', 'カメラ切り替え', 27) +
+    '</div>';
   return `<section class="camera">${painted(state.picture, state.edit)}
- <header class="row">${btn(review ? 'retake' : 'closeCam', icon('close'), 'round', '閉じる')}${flex}${btn('scope', icon(state.scope ? 'group' : 'eye', 18) + '　' + (state.scope ? '友達だけ' : 'みんな'), 'scope')}</header>
+ <header class="row">${btn(review ? 'retake' : 'closeCam', icon('close'), 'round', review ? '撮り直す' : '閉じる')}${flex}${btn('scope', icon(state.scope ? 'group' : 'eye', 18) + (state.scope ? '友達だけ' : 'みんな'), 'scope')}</header>
  ${flex}${review && sticker ? '<span class="sticker">' + sticker + '</span>' : ''}
- ${review && !today ? btn('poll', icon('poll', 18) + '　' + (state.addPoll ? '投票を編集' : '投票を追加'), 'scope sticker') : ''}
- <div class="capturebar">${
-   review
-     ? btn(
-         'editLook',
-         icon('filters', 19) +
-           'フィルター' +
-           flex +
-           (current ? current.name + '　' + state.edit.amount + '%' : 'なし') +
-           icon('right', 16),
-         'row editLook full',
-       ) +
-       '<div class="btns full">' +
-       btn('retake', '撮り直す', 'minor') +
-       btn(today ? 'confirm' : 'publish', today ? '次へ' : 'シェアする') +
-       '</div>'
-     : '<div class="switches">' +
-       switcher +
-       '</div><div class="tools">' +
-       btn('sample', avatar(state.picture === 'tail' ? 'coffee' : 'tail', 39), 'hit', '作例を変える') +
-       btn('snap', '', 'shutter', 'シャッター') +
-       ib('flip', 'swap', 'カメラ切り替え', 27) +
-       '</div>'
- }</div></section>`;
+ <div class="capturebar">${review ? reviewTools : capture}</div></section>`;
 }
 function profile() {
   const pics = state.post
@@ -757,17 +790,37 @@ function profile() {
  <div style="margin:13px 0 9px"><b>${escapeText(state.name)}</b><div class="small">@${escapeText(state.id)} · ${state.pref}</div></div>
  <div class="row"><div class="slim"><b style="width:85.6%"></b></div><span class="small">500人まで あと72人</span></div>
  <div class="btns" style="margin:14px 0 10px">${btn('edit', 'プロフィールを編集', 'minor grow')}${btn('friendsTab', '友達 ' + state.friends.length, 'minor', '友達').replace('class="minor"', 'class="minor" style="width:84px"')}${ib('share', 'share', 'シェア', 21)}</div></div>
- <div class="rail">${btn('storyCam', '<span class="feature">' + icon('plus') + '</span><span>新規</span>', '')}${state.myStory ? btn('ownStory', avatar(state.myStory, 65) + '<span>今</span>', '') : ''}</div>
- <div class="row inset" style="margin-bottom:13px"><b>今日</b><span class="small">${state.noEncounters ? 0 : metOrder().length}人とすれ違った</span>${state.post ? btn('activity', '反応を見る', 'push hit small') : btn('camera', '今日の1枚を撮る', 'push hit small')}</div>
- <div class="grid">${pics.map((p, i) => btn('detail:' + p, photo(p) + '<em>' + (i === 0 && state.post ? '今日' : '12 / ' + (14 - i - (state.post ? 0 : 1))) + '</em>', '', '投稿の反応を開く')).join('')}</div></div>` +
+ <div class="row inset" style="margin-bottom:13px"><b>今日</b><span class="small">${state.noEncounters ? 0 : metOrder().length}人とすれ違った</span>${btn('camera', icon('camera', 17) + (state.post ? '写真を追加' : '写真を撮る'), 'row push hit small')}</div>
+ <div class="grid">${pics
+   .map((p, i) => {
+     const mine = i === 0 && state.post,
+       day = 14 - i + (state.post ? 1 : 0),
+       label = '12月' + day + '日';
+     if (!mine && state.removed.includes(label)) return '';
+     return btn(
+       mine ? 'openMine' : 'past:' + p + ',' + label,
+       photo(p) +
+         (mine && state.mine.length > 1
+           ? '<span class="total">' + state.mine.length + '枚</span>'
+           : '') +
+         '<em>' +
+         (mine ? '今日' : '12 / ' + day) +
+         '</em>',
+       '',
+       '記録を開く',
+     );
+   })
+   .join('')}</div></div>` +
     tabs('me')
   );
 }
 function activity() {
+  const poll = state.meta[state.detail || state.post]?.poll;
   return page(
     '投稿への反応',
     `<div style="width:72%;margin:0 auto 20px;border-radius:18px;overflow:hidden">${photo(state.detail || state.post || 'tail', 'hero')}</div>
  <div class="row">${icon('heart', 21, true)}<b>いいね 8件</b>${flex}<span class="small">リアクション 3件</span></div>${gap}
+ ${poll ? '<div class="block">' + poll.map((t) => '<div class="item">' + escapeText(t) + '　0票</div>').join('') + '</div>' : ''}
  <strong>お互いにいいね</strong><div class="block"><div class="item row">${avatar('haru')}ハル${flex}<span class="small">2回目</span></div></div>
  <b>コメント</b><div class="block"><div class="item row">${avatar('natsu')}<div><b>なつ</b><p>光がきれい！</p></div></div></div>`,
   );
@@ -893,7 +946,7 @@ function permissions(k) {
   );
 }
 function card() {
-  return `<div class="poster">${photo(state.post || 'street', 'back')}<img width="126" src="brand/walkshake.svg" alt="walkshake."><span class="small" style="margin-top:12px">12月14日</span>${flex}<span class="small">今日</span><b><span class="big">${state.noEncounters ? 0 : metOrder().length}</span> 人とすれ違った</b><div style="margin-top:15px" class="small">これまで 428人</div></div>`;
+  return `<div class="poster">${photo(state.post || 'street', 'back')}<img width="126" src="brand/walkshake.svg" alt="walkshake."><span class="small" style="margin-top:12px">12月15日</span>${flex}<span class="small">今日</span><b><span class="big">${state.noEncounters ? 0 : metOrder().length}</span> 人とすれ違った</b><div style="margin-top:15px" class="small">これまで 428人</div></div>`;
 }
 const actions = (id, caption) => '<div class="end">' + btn(id, caption) + '</div>';
 function render(k) {
@@ -963,8 +1016,8 @@ function render(k) {
           '</h3><p class="hint">同じ画面を開いている人とすれ違います。自動で友達になることはありません。</p></div>' +
           actions(S.found ? 'home' : 'back', S.found ? 'ホームへ' : 'やめる'),
       );
-    case 'story':
-      return story();
+    case 'record':
+      return record();
     case 'notice':
       return page(
         'お知らせ',
@@ -977,8 +1030,9 @@ function render(k) {
           '</div>',
       );
     case 'camera':
-    case 'storyCam':
       return camera();
+    case 'addPhoto':
+      return camera(true);
     case 'looks':
       return editor();
     case 'review':
@@ -1121,7 +1175,6 @@ let sheetWas = null;
 function dismiss() {
   $('modal')?.remove();
   if (sheetWas?.isConnected) sheetWas.focus({ preventScroll: true });
-  if (activeView === 'story') storyStart = performance.now();
 }
 function sheet(title, html) {
   $('modal')?.remove();
@@ -1161,15 +1214,17 @@ function openComment(i) {
   );
 }
 function confirmShot(failed = false) {
+  const n = state.mine.length;
   sheet(
-    failed ? '投稿できませんでした' : '今日の1枚を投稿しますか？',
+    failed ? '投稿できませんでした' : n ? '今日の記録に追加しますか？' : '今日の記録を始めますか？',
     '<p class="hint">' +
       (failed
         ? '写真はこのままです。通信を確認して、もう一度お試しください。'
-        : '投稿は1日1回。あとから写真を変更できません。<br>公開範囲　' +
-          (state.scope ? '友達だけ' : 'みんな')) +
+        : state.scope
+          ? 'この写真は友達だけに届きます。'
+          : '今日すれ違った人と友達が、日本時間の今日の24時まで見られます。') +
       '</p>' +
-      btn('publish', failed ? '再送する' : '投稿する') +
+      btn('publish', failed ? '再送する' : n ? '追加する' : '投稿する') +
       btn('dismiss', '写真に戻る', 'bare'),
   );
 }
@@ -1192,19 +1247,16 @@ function show(k, save = true, keep = false) {
   if (!Object.hasOwn(catalog, k)) k = 'home';
   clearInterval(loop);
   clearTimeout(timer);
-  held = false;
+
   const old = $('screen').querySelector('.scroll')?.scrollTop || 0;
   if (save && activeView !== k) historyStack.push(activeView);
   activeView = k;
   if (k === 'notice') state.read = true;
   document.querySelector('.status b').textContent = covers[state.cover]?.[1] || '18:24';
   if (k === 'settings') state.enabled = !state.pause;
-  if (k === 'story') {
-    state.seen[state.selected] = true;
-    storyStart = performance.now();
-  }
   const row = catalog[k];
   $('screen').innerHTML = render(k);
+  document.querySelector('.photoStrip .chosen')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   if (k === 'looks') {
     document
       .querySelectorAll('.editor .picked')
@@ -1232,14 +1284,6 @@ function show(k, save = true, keep = false) {
       state.noEncounters = false;
       show(k, false);
     }, 1700);
-  if (k === 'story' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    loop = setInterval(() => {
-      if (held || $('modal') || document.hidden) return;
-      let f = (performance.now() - storyStart) / 5000;
-      if ($('bar')) $('bar').style.width = Math.min(100, 100 * f) + '%';
-      if (f >= 1) act('next');
-    }, 60);
-  }
   if (k === 'reveal' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     let i = 0;
     $('count').textContent = '0';
@@ -1266,15 +1310,21 @@ function jump(k) {
   clearTimeout(toastTimer);
   $('flash').textContent = '';
   state = initial();
-  preview = false;
+
   historyStack = [];
-  if (['posted', 'me', 'share', 'activity', 'storyCam', 'poll'].includes(k)) state.post = 'tail';
-  if (k === 'paused') state.pause = true;
-  if (k === 'story' || k === 'storyCam' || k === 'poll') {
-    state.selected = 1;
-    state.mode = 'story';
-    state.picture = 'coffee';
+  if (['posted', 'me', 'record', 'share', 'activity', 'addPhoto', 'journal'].includes(k)) {
+    state.mine = ['morning', 'coffee', 'street', 'sky'];
+    state.post = state.mine.at(-1);
+    state.positions.mine = 3;
+    state.meta.coffee = { limited: true };
   }
+  if (k === 'addPhoto') {
+    state.origin = 'record';
+    historyStack = ['record'];
+  }
+  if (k === 'paused') state.pause = true;
+  if (k === 'poll') state.picture = 'coffee';
+  if (k === 'home') state.positions[0] = 2;
   if (k === 'face') {
     state.scope = true;
     state.picture = 'smile';
@@ -1289,7 +1339,7 @@ function jump(k) {
     state.cover = k;
     state.noEncounters = true;
     state.memories = k !== 'empty';
-    if (k === 'journal') state.post = 'tail';
+
     if (k === 'empty') {
       state.requested = [];
       state.read = true;
@@ -1305,7 +1355,6 @@ function jump(k) {
   show(k, false);
 }
 function back() {
-  preview = false;
   if (!historyStack.length) return show('home', false);
   show(historyStack.pop(), false);
 }
@@ -1326,31 +1375,24 @@ function saveIdentity(edit) {
   } else show('age');
 }
 function publish() {
-  let shot = state.picture;
-  if (state.edit.index >= 0) {
-    shot = 'edited-' + state.mode;
-    state.edits ??= {};
-    state.edits[shot] = { src: state.picture, edit: state.edit };
-  }
-  if (state.mode === 'today') {
-    if (state.post) return toast('今日は投稿済みです');
-    state.post = shot;
-    state.detail = shot;
-    historyStack = [];
-    show(
-      state.noEncounters && !['friends', 'me', 'encounters'].includes(state.origin) ? 'home' : 'me',
-      false,
-    );
-    toast('今日の1枚を投稿しました');
-  } else {
-    state.myStory = shot;
-    state.ownPoll = state.addPoll ? state.poll.slice() : null;
-    state.ownVote = -1;
-    state.addPoll = false;
-    preview = true;
-    historyStack = ['me'];
-    show('story', false);
-  }
+  const shot = 'shot-' + ++state.serial;
+  state.edits ??= {};
+  state.edits[shot] = { src: state.picture, edit: state.edit };
+  state.meta[shot] = {
+    limited: state.scope || state.picture === 'smile',
+    poll: state.addPoll ? state.poll.slice() : null,
+  };
+  state.mine.push(shot);
+  state.detail = state.post = shot;
+  state.positions.mine = state.mine.length - 1;
+  state.albumOwner = 'mine';
+  const home =
+    state.noEncounters &&
+    !state.hasFriendPost &&
+    !['friends', 'me', 'encounters', 'record'].includes(state.origin);
+  historyStack = home ? [] : [state.origin === 'record' ? 'me' : state.origin || 'home'];
+  show(home ? 'home' : 'record', false);
+  toast(state.mine.length === 1 ? '今日の記録を始めました' : '今日の記録に追加しました');
 }
 function friendAction(a, i) {
   if (friend(i) && a !== 'remove') return toast('すでに友達です');
@@ -1395,13 +1437,13 @@ function act(raw) {
     case 'home':
     case 'me':
       historyStack = [];
-      preview = false;
+
       return show(a, false);
 
     case 'limit':
       return sheet(
         '写真はいつまで見られる？',
-        '<p class="hint">すれ違った人の「今日の1枚」は今日だけ。日本時間の朝4時に切り替わります。</p>' +
+        '<p class="hint">今日すれ違った人の写真は、すれ違う前の分も、その後の追加分も、今日の24時まで見られます。日本時間の午前0時に切り替わります。</p>' +
           gap +
           '<p>友達の写真は、すれ違わない日も届きます。</p>' +
           btn('dismiss', '閉じる'),
@@ -1451,33 +1493,43 @@ function act(raw) {
             : '通報とブロックが完了しました（デモ）',
       );
     case 'watch':
-      s.selected = i;
-      preview = false;
-      return show('story');
-    case 'prev':
-    case 'next': {
-      const ids = storyOrder(),
-        j = ids.indexOf(s.selected) + (a === 'prev' ? -1 : 1);
-      if (preview || j < 0 || j >= ids.length) return back();
-      s.selected = ids[j];
-      return show('story', false);
+      s.albumOwner = b;
+      return show('record');
+    case 'openMine':
+      s.albumOwner = 'mine';
+      return show('record');
+    case 'past':
+      s.albumOwner = 'past';
+      s.positions.past = 0;
+      s.past = [b.split(',')[0]];
+      s.pastDate = b.split(',')[1];
+      return show('record');
+    case 'slide': {
+      const [who, n] = b.split('-');
+      return slide(who, Number(n));
+    }
+    case 'removePhoto':
+      return sheet(
+        '選んだ写真だけを削除しますか？',
+        btn('deleteDone', 'この写真を削除', 'minor red') + btn('dismiss', 'キャンセル', 'bare'),
+      );
+    case 'deleteDone': {
+      const who = s.albumOwner,
+        list = who === 'mine' ? s.mine : s.past;
+      if (who === 'past') s.removed.push(s.pastDate);
+      list.splice(pos(who), 1);
+      s.positions[who] = Math.max(0, list.length - 1);
+      s.post = s.mine.at(-1) || null;
+      dismiss();
+      return list.length ? show('record', false) : back();
     }
     case 'vote':
-      if (preview) s.ownVote = i;
-      else s.vote = i;
-      return show('story', false);
-    case 'ownStory':
-      preview = true;
-      return show('story');
-    case 'deleteStory':
-      return sheet('ストーリーを削除しますか？', btn('deleteDone', '削除する', 'minor red'));
-    case 'deleteDone':
-      s.myStory = null;
-      return back();
+      if (s.vote < 0) s.vote = i;
+      return show(activeView, false, true);
     case 'editLook':
       openEditor();
       return show('looks');
-    case 'apply':
+    case 'applyLook':
       return applyLook();
     case 'group':
       s.group = families[i];
@@ -1487,24 +1539,18 @@ function act(raw) {
       return show('looks', false);
     case 'take':
     case 'camera':
-    case 'storyCam':
       s.edit = defaults();
       s.origin = activeView;
-      s.mode = a === 'storyCam' || s.post ? 'story' : 'today';
       s.scope = false;
       s.warning = false;
       s.addPoll = false;
       s.picture = 'tail';
-      return show(s.mode === 'story' ? 'storyCam' : 'camera');
-    case 'mode':
-      if (s.post && b === 'today') return toast('今日の1枚は投稿済みです');
-      s.mode = b;
-      return show(b === 'today' ? 'camera' : 'storyCam', false);
+      return show('camera');
     case 'closeCam':
       return back();
     case 'retake':
       s.edit = defaults();
-      return show(s.mode === 'story' ? 'storyCam' : 'camera', false);
+      return show('camera', false);
     case 'snap':
       if (s.picture === 'smile') s.scope = true;
       return show('review', false);
@@ -1525,12 +1571,12 @@ function act(raw) {
       if (!pair[0] || !pair[1] || pair[0] === pair[1]) return toast('違う選択肢を2つ入力してください');
       s.addPoll = true;
       s.poll = pair;
-      if (historyStack.at(-1) === 'review') historyStack.pop();
+      if (['review', 'addPhoto', 'face', 'textWarn'].includes(historyStack.at(-1))) historyStack.pop();
       return show('review', false);
     }
     case 'noPoll':
       s.addPoll = false;
-      if (historyStack.at(-1) === 'review') historyStack.pop();
+      if (['review', 'addPhoto', 'face', 'textWarn'].includes(historyStack.at(-1))) historyStack.pop();
       return show('review', false);
     case 'confirm':
       return confirmShot();
@@ -1640,6 +1686,7 @@ document.addEventListener(
     swipeX = null;
     if (
       ev.target.closest('.tiles,.families,.intensity') ||
+      ev.target.closest('.photoStrip') ||
       !ev.target.closest('#screen') ||
       ev.touches.length !== 1
     )
@@ -1661,8 +1708,9 @@ document.addEventListener(
       if ($('modal')) return dismiss();
       if ($('screen').querySelector('[data-do="back"],[data-do="closeCam"]')) return back();
     }
-    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) && ['camera', 'storyCam'].includes(activeView))
-      act(dx < 0 ? 'mode:story' : 'mode:today');
+    const who = ev.target.closest('[data-album]')?.dataset.album;
+    if (who && Math.abs(dx) > 45 && Math.abs(dx) > 1.5 * Math.abs(dy))
+      slide(who, pos(who) + (dx < 0 ? 1 : -1));
   },
   { passive: true },
 );
@@ -1683,7 +1731,7 @@ document.addEventListener('click', (event) => {
       clearTimeout(tap);
       tap = setTimeout(() => {
         tap = null;
-        if (p.isConnected) zoom(people[i][2]);
+        if (p.isConnected) zoom(p.dataset.src);
       }, 270);
     }
     return;
@@ -1691,31 +1739,20 @@ document.addEventListener('click', (event) => {
   if (event.target.id === 'modal') return dismiss();
   const el = event.target.closest('[data-do]');
   if (el) {
-    if (holdAt && performance.now() - holdAt > 320 && el.classList.contains('step')) {
-      holdAt = 0;
-      return;
-    }
     act(el.dataset.do);
   }
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'hour') state.hour = Number(e.target.value);
 });
-document.addEventListener('pointerdown', (e) => {
-  if (e.target.closest('.step')) {
-    holdAt = performance.now();
-    held = true;
-  }
-});
-function letGo() {
-  if (held) {
-    storyStart += performance.now() - holdAt;
-    held = false;
-  }
-}
-document.addEventListener('pointerup', letGo);
-document.addEventListener('pointercancel', letGo);
 document.addEventListener('keydown', (ev) => {
+  const who = ev.target.closest?.('[data-album]')?.dataset.album;
+  if (who && ['ArrowLeft', 'ArrowRight'].includes(ev.key)) {
+    ev.preventDefault();
+    slide(who, pos(who) + (ev.key === 'ArrowLeft' ? -1 : 1));
+    document.querySelector('[data-album="' + who + '"] button')?.focus({ preventScroll: true });
+    return;
+  }
   if (ev.key === 'Escape') {
     if ($('directory').classList.contains('shown')) return act('catalog');
     return $('modal') ? dismiss() : back();

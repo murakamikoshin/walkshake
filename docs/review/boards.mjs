@@ -15,16 +15,12 @@ try {
   const screens = [];
   for (const [id, caption] of [
     ['empty', '最初のすれ違いの前'],
-    ['looks', 'フィルター'],
-    ['journal', '自分の今日の1枚'],
     ['home', 'すれ違った人の写真'],
+    ['record', '自分の今日の記録'],
+    ['addPhoto', '写真を追加'],
   ]) {
     await page.evaluate((id) => {
       jump(id);
-      if (id === 'looks') {
-        act('group:1');
-        act('choose:6');
-      }
     }, id);
     await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode())));
     const png = await page.locator('#phone').screenshot({ animations: 'disabled' });

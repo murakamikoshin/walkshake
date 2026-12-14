@@ -42,7 +42,17 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recha
 import tokens from './tokens.json';
 
 const accent = tokens.global.color.acc.$value;
-const routes = ['empty', 'journal', 'home', 'encounters', 'looks', 'friends', 'me'];
+const routes = [
+  'empty',
+  'journal',
+  'home',
+  'record',
+  'addPhoto',
+  'encounters',
+  'looks',
+  'friends',
+  'me',
+];
 
 // Simplified Slot-based shadcn/ui button and Magic UI number ticker. See NOTICE.md.
 const Button = React.forwardRef(({ asChild = false, ...props }, ref) => {
@@ -282,5 +292,6 @@ function Review({ start }) {
 }
 export default { title: 'Walkshake', component: Review };
 export const Home = { args: { start: 'empty' } };
+export const Album = { args: { start: 'record' } };
 export const Camera = { args: { start: 'looks' } };
 export const Encounters = { args: { start: 'encounters' } };
