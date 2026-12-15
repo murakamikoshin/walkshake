@@ -515,7 +515,11 @@ final class AppModel: ObservableObject {
     }
 
     func upload(image: UIImage, shotID: UUID, day: String, scope: String, person: Bool, poll: (String, String)?) async -> String? {
-        guard let b64 = image.jpegBase64() else { return "写真を用意できなかった" }
+        // 高画質で送り、サーバーの上限（約1.5MB）を超えるときだけ少し圧縮する
+        guard var b64 = image.jpegBase64(0.86) else { return "写真を用意できなかった" }
+        for q in [0.76, 0.66, 0.56, 0.46] where b64.count > 1_450_000 {
+            if let s = image.jpegBase64(q) { b64 = s }
+        }
         var body: [String: Any] = ["shotID": shotID.uuidString, "day": day, "scope": scope, "person": person, "img": b64]
         if let p = poll { body["poll"] = ["a": p.0, "b": p.1] }
         do { _ = try await API.send("v1/album/photo", body); await refreshAll(); return nil }
