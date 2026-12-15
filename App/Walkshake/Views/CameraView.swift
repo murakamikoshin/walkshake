@@ -29,6 +29,7 @@ struct CameraView: View {
     @State private var screen: CGSize = UIScreen.main.bounds.size
     @State private var insets = EdgeInsets()
     @State private var panelHeight: CGFloat = 260
+    @State private var keyboard: CGFloat = 0
 
     // 撮影
     @State private var flashOn = false
@@ -108,6 +109,16 @@ struct CameraView: View {
             } else {
                 editScreen
             }
+        }
+        // キーボードの分は自分で上げる（写真は動かさず、操作パネルだけを上げる）
+        .ignoresSafeArea(.keyboard)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
+            guard let end = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let h = max(0, UIScreen.main.bounds.height - end.minY)
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { keyboard = h }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { keyboard = 0 }
         }
         // 画面全体の大きさ（キーボードが出ても縮めない）
         .background(GeometryReader { g in
@@ -364,7 +375,8 @@ struct CameraView: View {
     /// 文字を打っている間、その文字がキーボードと操作パネルに隠れないよう写真ごと上へ寄せる
     private func textOffset(_ size: CGSize) -> CGFloat {
         guard tool == .text, typing, let id = sel, let l = doc.layers.first(where: { $0.id == id }) else { return 0 }
-        let want = insets.top + 60 + (screen.height * 0.17)
+        let half = (layerSizes[id]?.height ?? 60) / 2
+        let want = insets.top + 62 + half + 16
         return min(0, want - l.y * size.height)
     }
 
@@ -516,6 +528,7 @@ struct CameraView: View {
             }
         }
         .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 8)
+        .padding(.bottom, keyboard > 0 ? max(0, keyboard - insets.bottom) : 0)
         .frame(maxWidth: .infinity)
         .background(
             UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous)
@@ -523,7 +536,7 @@ struct CameraView: View {
                 .background(.ultraThinMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous))
                 .ignoresSafeArea(edges: .bottom)
         )
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 + insets.bottom }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if keyboard == 0 { panelHeight = $0 + insets.bottom } }
         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 
