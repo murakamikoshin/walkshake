@@ -405,6 +405,11 @@ b{font:900 28px ui-rounded,system-ui}i{color:#2be36f;font-style:normal}a{display
 
 const RESERVED = new Set(["walkshake", "walk_shake", "walk.shake", "walkshakeapp", "walkshake_app", "walkshake.app", "walkshake_jp", "walkshakejp", "walkshake.jp", "walkshake_official", "walkshakeofficial", "walkshake_team", "walkshake_support", "walkshake_news", "walkshake_info", "walkshake_help", "walkshake_staff", "walkshake_admin", "official", "team", "staff", "support", "help", "info", "news", "contact", "admin", "administrator", "root", "system", "sysadmin", "owner", "operator", "moderator", "mod", "mods", "security", "safety", "trust", "privacy", "legal", "terms", "policy", "report", "reports", "abuse", "api", "app", "apps", "ios", "android", "web", "www", "mail", "email", "noreply", "no_reply", "no.reply", "postmaster", "webmaster", "hostmaster", "null", "undefined", "none", "nil", "anonymous", "unknown", "guest", "user", "users", "test", "tester", "demo", "sample", "example", "bot", "bots", "everyone", "all", "here", "friends", "friend", "me", "you", "my", "settings", "account", "accounts", "login", "logout", "signin", "signup", "register", "home", "record", "records", "today", "now", "search", "explore", "discover", "notice", "notices", "notification", "notifications", "about", "blog", "press", "media", "jobs", "careers", "shop", "store", "pay", "billing", "premium", "plus", "pro", "verified", "invite", "share", "camera", "photo", "photos", "album", "albums", "map", "near", "nearby", "encounter", "encounters", "koshin", "koshinstudio", "koshin_studio", "koshin.studio", "murakamikoshin", "murakami_koshin", "walkshak", "walkshaker", "walkshakers", "walkshakes", "wlkshake", "walksheik", "walkshaku", "walkshaek", "wallkshake", "walkshakee", "walk_shak", "walkshake1", "surechigai", "sure_chigai", "surechigau", "kiroku", "kyounokiroku", "kyou_no_kiroku", "todaysrecord", "unei", "unei_jimukyoku", "jimukyoku", "kanri", "kanrisha", "koushiki", "kousiki", "shien", "sapo_to", "support_team", "customer", "cs", "ceo", "cto", "coo", "cfo", "founder", "cofounder", "dev", "devs", "developer", "developers", "engineer", "engineering", "design", "designer", "ops", "operations", "appstore", "apple", "google", "googleplay", "line", "instagram", "insta", "twitter", "x_official", "tiktok", "youtube", "facebook", "meta", "threads", "bereal", "discord", "police", "keisatsu", "government", "gov", "city", "payment", "payments", "refund", "refunds", "prize", "prizes", "campaign", "giveaway", "present", "tousen", "lottery", "reward", "rewards", "gift", "gifts", "coupon", "status", "health", "metrics", "debug", "staging", "stage", "prod", "production", "beta", "alpha", "cdn", "static", "assets", "img", "image", "images", "upload", "uploads", "download", "downloads", "callback", "oauth", "auth", "token", "tokens", "sso", "graphql", "rest", "console", "dashboard", "ad", "ads", "advert", "advertising", "partner", "partners", "sponsor", "sponsors", "business", "biz", "enterprise", "school", "schools", "japan", "nippon", "tokyo", "osaka", "official_jp", "jp", "en"]);
 /** 運営が使う・運営と紛らわしいID。ADMIN_UIDS の人だけが取れる */
+/** 予約のIDでも、その人に解放してあれば使える */
+async function grantedHandle(env, h, uid) {
+  return !!(await env.DB.prepare(`SELECT 1 FROM handle_grants WHERE handle = ?1 AND uid = ?2`).bind(h, uid).first());
+}
+
 function reservedHandle(h, uid, env) {
   const admins = String(env.ADMIN_UIDS || "").split(",").map((x) => x.trim()).filter(Boolean);
   if (admins.includes(uid)) return false;
@@ -562,7 +567,7 @@ export default {
           const key = String(body.key || "");
           if (!name) return bad("name");
           if (!/^[a-z0-9_.]{3,20}$/.test(handle)) return bad("handle");
-          if (reservedHandle(handle, uid, env)) return bad("handle_taken", 409);
+          if (reservedHandle(handle, uid, env) && !(await grantedHandle(env, handle, uid))) return bad("handle_reserved", 409);
           if (key.length < 16) return bad("key");
           const by = Math.floor(Number(body.birthyear) || 0);
           if (by < 1900 || new Date().getUTCFullYear() - by < 16) return bad("age");
@@ -596,13 +601,15 @@ export default {
             const h = String(body.handle).toLowerCase();
             if (!/^[a-z0-9_.]{3,20}$/.test(h)) return bad("handle");
             if (h !== prof.handle) {
-              if (reservedHandle(h, uid, env)) return bad("handle_taken", 409);
+              const granted = await grantedHandle(env, h, uid);
+              if (reservedHandle(h, uid, env) && !granted) return bad("handle_reserved", 409);
               const taken = await env.DB.prepare(`SELECT uid FROM profiles WHERE handle = ?1 AND uid != ?2`).bind(h, uid).first();
               if (taken) return bad("handle_taken", 409);
               const reserved = await env.DB.prepare(`SELECT 1 FROM handle_changes WHERE old = ?1 AND uid != ?2 AND t > ?3`).bind(h, uid, now - 14 * DAY).first();
               if (reserved) return bad("handle_taken", 409);
               const last = await env.DB.prepare(`SELECT max(t) AS t FROM handle_changes WHERE uid = ?1`).bind(uid).first();
-              if (last?.t && now - last.t < 30 * DAY) return json({ error: "handle_wait", days: Math.ceil((30 * DAY - (now - last.t)) / DAY) }, 429);
+              // 問い合わせで解放したIDは、30日待たずに変えられる
+              if (!granted && last?.t && now - last.t < 30 * DAY) return json({ error: "handle_wait", days: Math.ceil((30 * DAY - (now - last.t)) / DAY) }, 429);
               sets.push("handle"); args.push(h);
               if (prof.handle) await env.DB.prepare(`INSERT INTO handle_changes (uid, old, t) VALUES (?1, ?2, ?3)`).bind(uid, prof.handle, now).run();
             }
