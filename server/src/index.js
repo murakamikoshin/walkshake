@@ -403,6 +403,16 @@ b{font:900 28px ui-rounded,system-ui}i{color:#2be36f;font-style:normal}a{display
     { headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
+const RESERVED = new Set(["walkshake", "walk_shake", "walk.shake", "walkshakeapp", "walkshake_app", "walkshake.app", "walkshake_jp", "walkshakejp", "walkshake.jp", "walkshake_official", "walkshakeofficial", "walkshake_team", "walkshake_support", "walkshake_news", "walkshake_info", "walkshake_help", "walkshake_staff", "walkshake_admin", "official", "team", "staff", "support", "help", "info", "news", "contact", "admin", "administrator", "root", "system", "sysadmin", "owner", "operator", "moderator", "mod", "mods", "security", "safety", "trust", "privacy", "legal", "terms", "policy", "report", "reports", "abuse", "api", "app", "apps", "ios", "android", "web", "www", "mail", "email", "noreply", "no_reply", "no.reply", "postmaster", "webmaster", "hostmaster", "null", "undefined", "none", "nil", "anonymous", "unknown", "guest", "user", "users", "test", "tester", "demo", "sample", "example", "bot", "bots", "everyone", "all", "here", "friends", "friend", "me", "you", "my", "settings", "account", "accounts", "login", "logout", "signin", "signup", "register", "home", "record", "records", "today", "now", "search", "explore", "discover", "notice", "notices", "notification", "notifications", "about", "blog", "press", "media", "jobs", "careers", "shop", "store", "pay", "billing", "premium", "plus", "pro", "verified", "invite", "share", "camera", "photo", "photos", "album", "albums", "map", "near", "nearby", "encounter", "encounters", "koshin", "koshinstudio", "koshin_studio", "koshin.studio", "murakamikoshin", "murakami_koshin"]);
+/** 運営が使う・運営と紛らわしいID。ADMIN_UIDS の人だけが取れる */
+function reservedHandle(h, uid, env) {
+  const admins = String(env.ADMIN_UIDS || "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (admins.includes(uid)) return false;
+  const bare = h.replace(/[._]/g, "");
+  return RESERVED.has(h) || RESERVED.has(bare) || bare.includes("walkshake") || bare.includes("official") || bare.startsWith("koshin")
+    || /^(admin|staff|support|mod|official|system|root)/.test(bare) || /(admin|staff|support|official)$/.test(bare);
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -550,6 +560,7 @@ export default {
           const key = String(body.key || "");
           if (!name) return bad("name");
           if (!/^[a-z0-9_.]{3,20}$/.test(handle)) return bad("handle");
+          if (reservedHandle(handle, uid, env)) return bad("handle_taken", 409);
           if (key.length < 16) return bad("key");
           const by = Math.floor(Number(body.birthyear) || 0);
           if (by < 1900 || new Date().getUTCFullYear() - by < 16) return bad("age");
@@ -583,6 +594,7 @@ export default {
             const h = String(body.handle).toLowerCase();
             if (!/^[a-z0-9_.]{3,20}$/.test(h)) return bad("handle");
             if (h !== prof.handle) {
+              if (reservedHandle(h, uid, env)) return bad("handle_taken", 409);
               const taken = await env.DB.prepare(`SELECT uid FROM profiles WHERE handle = ?1 AND uid != ?2`).bind(h, uid).first();
               if (taken) return bad("handle_taken", 409);
               const reserved = await env.DB.prepare(`SELECT 1 FROM handle_changes WHERE old = ?1 AND uid != ?2 AND t > ?3`).bind(h, uid, now - 14 * DAY).first();

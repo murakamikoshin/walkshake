@@ -33,5 +33,9 @@ jobs:
       - name: メール送信の鍵（Resend）
         if: ${{ env.RESEND_API_KEY != '' }}
         run: echo "$RESEND_API_KEY" | npx wrangler secret put RESEND_API_KEY
+      - name: 予約したIDをすでに使っている人（確認だけ）
+        run: |
+          npx wrangler d1 execute walkshake --remote --json --command "SELECT handle FROM profiles WHERE handle IS NOT NULL" > handles.json
+          node -e 'const fs=require("fs");const src=fs.readFileSync("src/index.js","utf8");const a=src.indexOf("const RESERVED"),b=src.indexOf("export default");eval(src.slice(a,b).replace("const RESERVED","globalThis.RESERVED")+";globalThis.r=reservedHandle");const rows=JSON.parse(fs.readFileSync("handles.json","utf8"))[0].results;const hit=rows.map(x=>x.handle).filter(h=>h&&r(h,"",{}));console.log("登録数",rows.length,"予約と重なるID",hit.length?hit.join(", "):"なし")'
       - name: URL
         run: grep -o 'https://[a-z0-9.-]*workers.dev' deploy.log | head -1
