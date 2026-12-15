@@ -110,16 +110,6 @@ struct CameraView: View {
                 editScreen
             }
         }
-        // キーボードの分は自分で上げる（写真は動かさず、操作パネルだけを上げる）
-        .ignoresSafeArea(.keyboard)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
-            guard let end = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            let h = max(0, UIScreen.main.bounds.height - end.minY)
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { keyboard = h }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { keyboard = 0 }
-        }
         // 画面全体の大きさ（キーボードが出ても縮めない）
         .background(GeometryReader { g in
             Color.clear
@@ -307,20 +297,25 @@ struct CameraView: View {
 
     private var editScreen: some View {
         ZStack {
-            // 上下の位置は安全領域とキーボードの高さから自分で決める（見出しと下のパネルは別々に置き、押し合わない）
-            ZStack {
-                VStack(spacing: 0) {
-                    if tool == nil { editHeader } else { toolHeader }
-                    Spacer(minLength: 0)
-                }
-                .padding(.top, insets.top)
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    if let t = tool { toolPanel(t) } else { editFooter.padding(.bottom, insets.bottom) }
-                }
+            // 見出しはキーボードで動かさない。下のパネルはキーボードの上に上がる
+            VStack(spacing: 0) {
+                if tool == nil { editHeader } else { toolHeader }
+                Spacer(minLength: 0)
             }
-            .frame(width: screen.width, height: screen.height)
-            .ignoresSafeArea()
+            .ignoresSafeArea(.keyboard)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                if let l = typingLayer {
+                    // 入力中の文字は、見出しとパネルの間に大きく出す（保存される位置は変わらない）
+                    LayerView(layer: { var x = l; x.angle = 0; return x }(), width: screen.width)
+                        .scaleEffect(0.92)
+                        .frame(maxWidth: .infinity)
+                        .allowsHitTesting(false)
+                    Spacer(minLength: 12)
+                }
+                if let t = tool { toolPanel(t) } else { editFooter }
+            }
+            .padding(.top, 62)
             noticeView
             if posting {
                 ProgressView().tint(.white).scaleEffect(1.3)
@@ -331,6 +326,7 @@ struct CameraView: View {
         .background {
             ZStack(alignment: .top) {
                 canvasArea
+                if typingLayer != nil { Color.black.opacity(0.55).allowsHitTesting(false) }
                 if tool == nil || tool == .filter || tool == .poll {
                     shade(edit: true).allowsHitTesting(false)
                 }
@@ -350,6 +346,7 @@ struct CameraView: View {
             if let base {
                 StudioCanvas(base: showOriginal ? (raw ?? base) : base, pixel: pixel, doc: showOriginal ? StudioDoc() : doc,
                              selected: (tool == .text || tool == .stamp) ? sel : nil,
+                             hideLayer: typingLayer?.id,
                              onSize: { id, s in if layerSizes[id] != s { layerSizes[id] = s } })
                     .frame(width: size.width, height: size.height)
                     .overlay { guides(size) }
@@ -374,11 +371,11 @@ struct CameraView: View {
     private var showOriginal: Bool { comparing && tool == .filter }
 
     /// 文字を打っている間、その文字がキーボードと操作パネルに隠れないよう写真ごと上へ寄せる
-    private func textOffset(_ size: CGSize) -> CGFloat {
-        guard tool == .text, typing, let id = sel, let l = doc.layers.first(where: { $0.id == id }) else { return 0 }
-        let half = (layerSizes[id]?.height ?? 60) / 2
-        let want = insets.top + 62 + half + 16
-        return min(0, want - l.y * size.height)
+    private func textOffset(_ size: CGSize) -> CGFloat { 0 }
+
+    private var typingLayer: StudioLayer? {
+        guard tool == .text, typing, let id = sel else { return nil }
+        return doc.layers.first { $0.id == id && $0.isText }
     }
 
     private func guides(_ size: CGSize) -> some View {
@@ -529,7 +526,6 @@ struct CameraView: View {
             }
         }
         .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 8)
-        .padding(.bottom, keyboard > 0 ? keyboard : insets.bottom)
         .frame(maxWidth: .infinity)
         .background(
             UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous)
@@ -537,7 +533,7 @@ struct CameraView: View {
                 .background(.ultraThinMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous))
                 .ignoresSafeArea(edges: .bottom)
         )
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if keyboard == 0 { panelHeight = $0 } }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !typing { panelHeight = $0 + insets.bottom } }
         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 
