@@ -34,6 +34,16 @@ struct RootView: View {
         .task(id: app.uid + String(app.registered)) {
             if app.registered { await app.loadNetwork() }
         }
+        .task(id: [app.alertDestination ?? "", String(nav.camera == nil && nav.photo == nil),
+                    String(app.registered && app.onboarded && phase == .active)]) {
+            guard app.registered,app.onboarded,phase == .active,nav.camera == nil,nav.photo == nil,
+                  let target = app.alertDestination else { return }
+            app.alertDestination = nil
+            nav.home()
+            if target == "notices" { nav.push(.notices) }
+            if target.hasPrefix("record/") { nav.push(.record(String(target.dropFirst(7)))) }
+            if target.hasPrefix("event/") { nav.push(.event(String(target.dropFirst(6)))) }
+        }
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {
@@ -76,6 +86,7 @@ struct RootView: View {
         case .encountersList: EncountersView(tabRoot:false)
         case .record(let day): MyRecordView(day: day)
         case .personRecord(let uid): PersonRecordView(uid: uid)
+        case .alerts: AlertSettingsView()
         case .notices: NoticesView()
         case .near: NearbyView()
         case .friends: FriendsView()

@@ -6,7 +6,10 @@ struct SocialAccount: Decodable, Identifiable {
     let iconv, official, following, follower, fans: Int
 }
 struct SharedArtist: Decodable { let uid, name: String }
-struct Weekly: Decodable { let week, previous, hearts, newFans: Int }
+struct Weekly: Decodable {
+    let week, previous, hearts, newFans: Int
+    let reunions, newPrefs: Int?
+}
 struct EventStats: Decodable {
     let limited: Bool
     let pairs, friends: Int?

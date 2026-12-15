@@ -95,9 +95,42 @@ struct FriendsView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
     @State private var confirm: FriendAsk?
+    @State private var manage = false
 
     var body: some View {
         PageScreen(title: tabRoot ? "つながり" : "友達", tabRoot: tabRoot) {
+            if tabRoot {
+                Picker("つながり", selection: $manage) {
+                    Text("今日の写真").tag(false)
+                    Text("友達・フォロー").tag(true)
+                }.pickerStyle(.segmented)
+            }
+            if tabRoot && !manage {
+                TimelineView(.everyMinute) { context in
+                    if let home = app.home, home.day == Day.today(context.date) {
+                        let records = home.connectionRecords
+                        if records.isEmpty {
+                            Nothing(icon:"group", title:"友達とフォロー中の人の写真", hint:"今日すれ違った人の写真はホームで見られます。") {
+                                Btn("友達・フォローを見る") { manage = true }
+                            }
+                        } else {
+                            LazyVStack {
+                                ForEach(records) { record in
+                                    PostCard(record:record, viaConnection:true)
+                                }
+                            }
+                        }
+                    } else if app.offline {
+                        Btn("再読み込み") { Task { await app.refreshAll() } }
+                    } else { ProgressView().frame(maxWidth:.infinity) }
+                }
+            } else { management }
+        }
+        .refreshable { await app.refreshAll() }
+        .sheet(item: $confirm) { c in FriendConfirmSheet(ask: c) }
+    }
+
+    @ViewBuilder private var management: some View {
             if tabRoot {
                 Block {
                     ItemRow(icon: "near", title: "今日すれ違った人　"+String(app.home?.people.count ?? 0)) { nav.push(.encountersList) }
@@ -157,9 +190,6 @@ struct FriendsView: View {
                     }
                 }
             }
-        }
-        .refreshable { await app.refreshAll() }
-        .sheet(item: $confirm) { c in FriendConfirmSheet(ask: c) }
     }
 
     private func small(_ t: String, _ a: @escaping () -> Void) -> some View {

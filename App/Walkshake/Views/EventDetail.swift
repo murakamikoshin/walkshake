@@ -233,8 +233,11 @@ struct EventDetail: View {
                     preview = nil
                     pick = nil
                 }
+                if op == "join" { await app.refreshAll() }
                 if op == "announce" { message = "" }
                 if ["leave", "cancel", "flag"].contains(op) {
+                    app.discardEvent(id)
+                    await app.refreshAll()
                     await app.loadCity()
                     dismiss()
                     return

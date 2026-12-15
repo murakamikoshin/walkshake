@@ -1,43 +1,65 @@
 import Foundation
 import UserNotifications
 
-/// 通知はアプリの中で出す：夜のまとめ（時間は選べる・初期は21時）と、1年前の今日
+/// アプリで予約する単発通知。通知本文には個人名、場所、人数、投稿内容を含めない。
+@MainActor
 enum Notifier {
-    static let summaryID = "summary"
-    static let yearAgoID = "yearago"
+    private static let center = UNUserNotificationCenter.current()
+    private static let defaults = UserDefaults.standard
+    private static let idsKey = "plannedAlerts"
+    private static let summaryKey = "scheduledSummary"
+    private static let usedKey = "lastSummaryDay"
 
-    static func now(_ title: String, _ body: String, id: String = UUID().uuidString) {
-        let c = UNMutableNotificationContent()
-        c.title = title; c.body = body; c.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
+    static func migrate() {
+        if !defaults.bool(forKey: "singleShotAlerts") {
+            center.removePendingNotificationRequests(withIdentifiers: ["summary", "yearago"])
+            defaults.set(true, forKey: "singleShotAlerts")
+        }
     }
 
-    /// 夜のまとめ。人数はバックグラウンドの更新で書き換える
-    static func scheduleSummary(hour: Int, count: Int?) {
-        let c = UNMutableNotificationContent()
-        c.title = "今日のすれ違い"
-        if let n = count, n > 0 { c.body = "今日は\(n)人とすれ違った" } else { c.body = "今日すれ違った人を見る" }
-        var d = DateComponents(); d.hour = hour; d.minute = 0
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [summaryID])
-        center.add(UNNotificationRequest(identifier: summaryID, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: d, repeats: true)))
+    static func reset() {
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+        for key in [idsKey, summaryKey, usedKey, "inboxDelivery"] { defaults.removeObject(forKey: key) }
     }
 
-    /// 1年前の記録を朝に知らせる
-    static func scheduleYearAgo(on day: String?) {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [yearAgoID])
-        guard let day else { return }
-        let parts = day.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return }
-        var d = DateComponents()
-        d.timeZone = Day.cal.timeZone
-        d.year = parts[0]; d.month = parts[1]; d.day = parts[2]
-        d.hour = 9; d.minute = 30
-        guard let at = Day.cal.date(from: d), at > Date() else { return }
+    static func reconcile(account: String, preferences p: AlertPreferences, home: HomeData?, me: MeData?) {
+        let now = Date()
+        let today = Day.today(now)
+        if let previous = defaults.object(forKey: summaryKey) as? Date, previous <= now {
+            defaults.set(Day.today(previous), forKey: usedKey)
+        }
+        let items = PlannedAlert.schedule(
+            now: now, preferences: p, hasEncounters: home?.day == today && home?.people.isEmpty == false,
+            summaryUsed: defaults.string(forKey: usedKey) == today, reminder: me?.reminderDay,
+            events: me?.eventStarts ?? [])
+        let ids = items.map(\.id)
+        let removed = (defaults.stringArray(forKey: idsKey) ?? []).filter { !ids.contains($0) }
+        if !removed.isEmpty { center.removePendingNotificationRequests(withIdentifiers: removed) }
+        defaults.set(ids, forKey: idsKey)
+        defaults.set(items.first(where: { $0.id == "summary" })?.at, forKey: summaryKey)
+        for item in items {
+            var date = Day.cal.dateComponents([.year, .month, .day, .hour, .minute], from: item.at)
+            date.timeZone = Day.cal.timeZone
+            date.calendar = Day.cal
+            let trigger = UNCalendarNotificationTrigger(dateMatching: date, repeats: false)
+            let content = contentFor(account, item.title, item.body, item.destination)
+            center.add(UNNotificationRequest(identifier: item.id, content: content, trigger: trigger))
+        }
+    }
+
+    static func inbox(account: String) {
+        let content = contentFor(account, "Walkshake", "新しいお知らせがあります。", "notices")
+        center.add(UNNotificationRequest(identifier: "inbox", content: content, trigger: nil))
+    }
+
+    private static func contentFor(_ account: String, _ title: String, _ body: String, _ target: String)
+        -> UNMutableNotificationContent
+    {
         let c = UNMutableNotificationContent()
-        c.title = "1年前の今日"
-        c.body = "あの日の記録を見てみよう"
-        center.add(UNNotificationRequest(identifier: yearAgoID, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: d, repeats: false)))
+        c.title = title
+        c.body = body
+        c.userInfo = ["account": account, "target": target]
+        return c
     }
 }

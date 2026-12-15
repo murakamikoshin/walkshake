@@ -115,23 +115,33 @@ struct NoticesView: View {
     @State private var blocking: Notice?
 
     var body: some View {
-        let today = app.notices.filter { Calendar.current.isDateInToday(Date(timeIntervalSince1970: $0.t)) }
-        let older = app.notices.filter { !Calendar.current.isDateInToday(Date(timeIntervalSince1970: $0.t)) }
+        let today = app.notices.filter { Day.cal.isDateInToday(Date(timeIntervalSince1970: $0.t)) }
+        let older = app.notices.filter { !Day.cal.isDateInToday(Date(timeIntervalSince1970: $0.t)) }
         PageScreen(title: "お知らせ") {
             if app.notices.isEmpty {
                 Hint("まだお知らせはありません。")
             }
             if !today.isEmpty { section("今日", today) }
             if !older.isEmpty { section("それより前", older) }
+            Block {
+                ItemRow(icon:"bell",title:"通知設定") { nav.push(.alerts) }
+            }
         }
         .refreshable { await app.refreshAll() }
-        .onDisappear { app.noticesSeenAt = Date().timeIntervalSince1970 }
+        .onAppear { markRead() }
+        .onChange(of: app.notices) { _,_ in markRead() }
         .sheet(item: $blocking) { n in
             SheetBox(title: "ブロックしますか？") {
                 Hint("この人と今後すれ違わなくなります。相手には通知されません。")
                 Btn("ブロックする", kind: .sheetMinorRed) { if let o = n.other { app.block(o) }; blocking = nil; toast("ブロックしました") }.padding(.top, 10)
             }
             .fitSheet()
+        }
+    }
+
+    private func markRead() {
+        if let latest = app.notices.map(\.t).max() {
+            app.noticesSeenAt = max(app.noticesSeenAt,latest)
         }
     }
 
@@ -148,6 +158,17 @@ struct NoticesView: View {
     @ViewBuilder private func row(_ n: Notice) -> some View {
         let name = n.name ?? "すれ違った人"
         switch n.kind {
+        case "event_news":
+            ItemRow(icon:"bell",title:name,sub:"主催者からのお知らせ") {
+                if let id = n.post { nav.push(.event(id)) }
+            }
+        case "event_cancel":
+            Label(name + " は中止になりました",systemImage:"calendar.badge.minus")
+                .font(.subheadline).padding(14)
+        case "follow","friend_ok":
+            Button { nav.push(n.kind == "follow" ? .connections(0) : .friends) } label: {
+                PersonRow(uid:n.other ?? "",name:name,sub:sub(n)) { Icon(name:"right",size:16) }
+            }.buttonStyle(PressStyle())
         case "friend_req":
             PersonRow(uid: n.other ?? "", name: name, sub: "友達申請が届きました") {
                 Button("見る") { nav.push(.friends) }.font(.system(size: 14, weight: .semibold)).frame(minWidth: 44, minHeight: 44)

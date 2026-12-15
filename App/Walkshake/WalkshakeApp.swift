@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import BackgroundTasks
+import UserNotifications
 
 /// Walkshake（完全版テスト 0.2）
 @main
@@ -26,8 +27,25 @@ struct WalkshakeApp: App {
     }
 }
 
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let account = info["account"] as? String, let target = info["target"] as? String else {
+            completionHandler()
+            return
+        }
+        Task { @MainActor in
+            let app = AppModel.shared
+            if account == app.uid && app.registered { app.alertDestination = target }
+            completionHandler()
+        }
+    }
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         // 位置やBluetoothでアプリが裏で起こされたときも、すれ違いの仕組みを動かし直す
         if launchOptions?[.location] != nil { Log.add("位置の変化でアプリが起こされた") }
         if launchOptions?[.bluetoothCentrals] != nil || launchOptions?[.bluetoothPeripherals] != nil { Log.add("Bluetoothでアプリが起こされた") }

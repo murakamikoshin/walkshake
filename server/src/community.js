@@ -1,3 +1,6 @@
+export const visibleGathering =
+    "NOT EXISTS(SELECT 1 FROM blocks WHERE (uid=?1 AND other=g.owner) OR (other=?1 AND uid=g.owner)) AND NOT EXISTS(SELECT 1 FROM event_flags WHERE event=g.id AND uid=?1) AND (SELECT count(*) FROM event_flags WHERE event=g.id)<3";
+
 const tiers = { mini: 30, light: 100, standard: 500, premium: 2000 };
 const bundle = "com.koshin.walkshake";
 const ready = (e) =>
@@ -84,8 +87,14 @@ export async function community(
   const text = (x, n) =>
     typeof x === "string" && x.length <= n && !ngBad(x) ? x.trim() : "";
   const id = String(b.event || "");
-  const visible =
-    "NOT EXISTS(SELECT 1 FROM blocks WHERE (uid=?1 AND other=g.owner) OR (other=?1 AND uid=g.owner)) AND NOT EXISTS(SELECT 1 FROM event_flags WHERE event=g.id AND uid=?1) AND (SELECT count(*) FROM event_flags WHERE event=g.id)<3";
+  const visible = visibleGathering;
+  // Keep only the latest update per event and attendee. Never copy the message into the inbox.
+  const eventNotice = (kind) => q(
+    `INSERT INTO notices (id,uid,kind,other,post,t)
+     SELECT lower(hex(randomblob(16))),uid,?2,?3,?1,?4 FROM attendance WHERE event=?1 AND uid!=?3`,
+    id,kind,u,now
+  );
+  const clearNews = () => q("DELETE FROM notices WHERE post=?1 AND kind='event_news'", id);
   const voter = async (k) => sha("pulse/" + k + "/" + u + "/" + prof.key);
   switch (b.op) {
     case "heat":
@@ -204,6 +213,8 @@ export async function community(
         `SELECT
        (SELECT count(DISTINCT b) FROM enc WHERE a=?1 AND day>=?2) AS week,
        (SELECT count(DISTINCT b) FROM enc WHERE a=?1 AND day>=?3 AND day<?2) AS previous,
+       (SELECT count(*) FROM (SELECT b FROM enc WHERE a=?1 GROUP BY b HAVING max(day)>=?2 AND min(day)<max(day))) AS reunions,
+       (SELECT count(*) FROM (SELECT p.pref FROM enc e JOIN profiles p ON p.uid=e.b WHERE e.a=?1 AND p.pref!='' GROUP BY p.pref HAVING min(e.day)>=?2)) AS newPrefs,
        (SELECT count(*) FROM likes WHERE owner=?1) AS hearts,
        (SELECT count(*) FROM follows WHERE dst=?1 AND since>=?4) AS newFans`,
         u,
@@ -381,6 +392,7 @@ export async function community(
   }
   if (b.op === "leave" && u !== e.owner) {
     await env.DB.batch([
+      q("DELETE FROM notices WHERE post=?1 AND uid=?2 AND kind='event_news'",id,u),
       q("DELETE FROM attendance WHERE event=?1 AND uid=?2", id, u),
       q("DELETE FROM event_photos WHERE event=?1 AND uid=?2", id, u),
     ]);
@@ -389,6 +401,7 @@ export async function community(
   if (b.op === "cancel" && e.owner === u) {
     await env.DB.batch([
       q("UPDATE gatherings SET cancelled=1 WHERE id=?1", id),
+      clearNews(), eventNotice("event_cancel"),
       q("DELETE FROM event_photos WHERE event=?1", id),
     ]);
     return ok();
@@ -414,11 +427,13 @@ export async function community(
   }
   if (now >= e.end) return fail("ended");
   if (b.op === "announce" && e.owner === u && text(b.message, 240)) {
-    await run(
-      "UPDATE gatherings SET announcement=?1 WHERE id=?2",
-      text(b.message, 240),
-      id,
-    );
+    const message = text(b.message, 240);
+    if (message !== e.announcement) {
+      await env.DB.batch([
+        q("UPDATE gatherings SET announcement=?1 WHERE id=?2",message,id),
+        clearNews(), eventNotice("event_news"),
+      ]);
+    }
     return ok();
   }
   if (now < e.start) return fail("early");

@@ -367,3 +367,58 @@ test('イベントの集計は終了後の参加者のみ、少人数のすれ�
  db.prepare("INSERT INTO friends VALUES (?,?,'ok',?)").run(uid,guest,start+150);
  assert.deepEqual(await api(guest,'recap',{event}),{status:200,limited:false,pairs:1,friends:1});
 });
+
+test("参加者だけに最新の告知と開始予定を返し、退出・ミュート・中止で取り消す", async t => {
+  const {call,at}=album(t);
+  at("2026-12-15T12:00:00");
+  const api=(x,op,extra={})=>call(x,"community",{op,...extra});
+  const start=Date.now()/1000+7200;
+  const {id:event}=await api(uid,"host",{title:"交流会",venue:"広場",listed:true,lat:35,lon:139,start,end:start+3600});
+  assert.ok(event);
+  await api(guest,"join",{event});
+  assert.deepEqual((await call(guest,"me")).eventStarts,[{id:event,start}]);
+  await api(uid,"announce",{event,message:"ひとつ目"});
+  await api(uid,"announce",{event,message:"新しいメッセージ"});
+  const ns=await call(guest,"notices");
+  assert.equal(ns[0].kind,"event_news");
+  assert.equal(ns[0].name,"交流会");
+  assert.equal(ns[0].text,null);
+  assert.equal(ns[1],undefined);
+  assert.equal((await call(pal,"notices"))[0],undefined);
+  assert.equal((await call(uid,"notices"))[0],undefined);
+  await call(guest,"mute",{other:uid});
+  assert.deepEqual((await call(guest,"me")).eventStarts,[]);
+  assert.equal((await call(guest,"notices"))[0],undefined);
+  await call(guest,"mute",{other:uid,on:false});
+  await api(guest,"leave",{event});
+  assert.deepEqual((await call(guest,"me")).eventStarts,[]);
+  assert.equal((await call(guest,"notices"))[0],undefined);
+  await api(guest,"join",{event});
+  await api(uid,"cancel",{event});
+  assert.deepEqual((await call(guest,"me")).eventStarts,[]);
+  assert.equal((await call(guest,"notices"))[0].kind,"event_cancel");
+  assert.equal((await call(guest,"notices"))[1],undefined);
+});
+
+test("重複・撤回・非表示の通知を省き、初回と再会を日単位で数える", async t => {
+  const {db,call,at,meet,add}=album(t);
+  at("2026-12-15T12:00:00");
+  const {id:post}=await add();
+  meet("2026-12-15");
+  db.prepare("UPDATE profiles SET pref='東京' WHERE uid=?").run(uid);
+  const stats=async()=> (await call(guest,"community",{op:"network"})).stats;
+  assert.equal((await stats()).newPrefs,1);
+  assert.equal((await stats()).reunions,0);
+  meet("2026-12-01");
+  assert.equal((await stats()).newPrefs,0);
+  assert.equal((await stats()).reunions,1);
+  const update=async on=>call(pal,"like",{post,on});
+  const list=()=>call(uid,"notices");
+  await update(true);await update(false);await update(true);
+  assert.equal((await list())[0].kind,"like");
+  assert.equal((await list())[1],undefined);
+  await update(false);
+  assert.equal((await list())[0],undefined);
+  await update(true);await call(uid,"block",{other:pal});
+  assert.equal((await list())[0],undefined);
+});

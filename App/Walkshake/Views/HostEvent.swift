@@ -182,6 +182,7 @@ struct HostEvent: View {
                 }
                 await transaction?.finish()
                 pending = nil
+                await app.refreshAll()
                 await app.loadCity()
                 if nav.path.last == .host {
                     nav.path.removeLast()
@@ -219,6 +220,7 @@ struct JoinEvent: View {
                         let reply = try await Community.request(
                             "join", ["code": code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()])
                         if let id = reply["id"] as? String {
+                            await app.refreshAll()
                             await app.loadCity()
                             if nav.path.last == .joinEvent {
                                 nav.path.removeLast()

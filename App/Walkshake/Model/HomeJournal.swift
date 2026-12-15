@@ -1,10 +1,16 @@
 import Foundation
 
 extension HomeData {
-    /// 人がいて投稿がない場合は、従来どおりすれ違い一覧へ案内する。
-    var showsJournal: Bool {
-        people.isEmpty && records.isEmpty
+    // どちらもサーバーが閲覧を許可した当日の写真だけ。両方に該当したらホーム優先。
+    var encounterRecords: [DayRecord] {
+        let met = Set(people.map(\.uid))
+        return records.filter { met.contains($0.id) }
     }
+    var connectionRecords: [DayRecord] {
+        let met = Set(people.map(\.uid))
+        return records.filter { !met.contains($0.id) }
+    }
+    var showsJournal: Bool { encounterRecords.isEmpty }
 }
 
 extension MeData {

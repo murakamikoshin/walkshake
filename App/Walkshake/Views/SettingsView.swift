@@ -22,25 +22,9 @@ struct SettingsView: View {
             .padding(.bottom, 8)
             BlockTitle("通知")
             Block {
-                HStack {
-                    Text("まとめの通知").font(.system(size: 14, weight: .semibold))
-                    Spacer()
-                    Menu {
-                        Picker("まとめの通知", selection: $app.notifyHour) {
-                            ForEach([7, 12, 18, 19, 20, 21, 22, 23], id: \.self) { h in Text("\(h)時").tag(h) }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("\(app.notifyHour)時").font(.system(size: 14))
-                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                        }
-                        .foregroundColor(Theme.quiet).frame(minHeight: 44)
-                    }
-                }
-                .padding(.horizontal, 14).frame(minHeight: 55)
-                SettingSwitch(title: "1年前の今日", on: $app.yearAgo)
+                ItemRow(icon:"bell",title:"通知設定") { nav.push(.alerts) }
             }
-            .padding(.bottom, 8)
+            .padding(.bottom,8)
             BlockTitle("アカウント")
             Block {
                 ItemRow(icon: "lock", title: "ログイン方法を追加", sub: loginText) { nav.push(.link) }
@@ -76,7 +60,6 @@ struct DebugView: View {
     var body: some View {
         NavigationStack {
             List {
-                Toggle("すれ違ったら通知", isOn: $app.notifyDebug)
                 Toggle("Bluetooth", isOn: $app.bleOn)
                 Button("今すぐ同期") { Task { await app.refreshAll() } }
                 if let s = app.lastSync { Text("最後の同期 \(s.formatted(date: .omitted, time: .standard))").font(.footnote) }

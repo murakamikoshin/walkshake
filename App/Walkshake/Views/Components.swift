@@ -5,7 +5,7 @@ import UIKit
 
 enum Route: Hashable {
     case connections(Int), event(String), host, joinEvent, encountersList
-    case notices, near, friends, search, qr, scan, settings, permission, link, edit, places, share, ad
+    case alerts, notices, near, friends, search, qr, scan, settings, permission, link, edit, places, share, ad
     case activity(String), record(String), personRecord(String)
 }
 

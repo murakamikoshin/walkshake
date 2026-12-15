@@ -189,6 +189,7 @@ struct MeData: Codable {
     let memories: [CalDay]?
     let todayPost: MyToday?
     let reminderDay: String?
+    var eventStarts: [EventStart]? = nil
     let friends: [Friend]
     let requests: [Friend]
     let sent: [Friend]

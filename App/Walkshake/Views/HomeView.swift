@@ -11,23 +11,28 @@ struct HomeView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     LocationNotice()
                     if let home = app.home, home.day == Day.today(context.date) {
-                        let records = home.records
-                        if records.isEmpty && home.people.isEmpty {
-                            JournalView(journal: HomeJournal(date: context.date, me: app.me))
+                        let records = home.encounterRecords
+                        let journal = HomeJournal(date: context.date, me: app.me)
+                        EncounterOrbit(people: home.people, posted: Set(records.map(\.id)))
+                        if records.isEmpty {
+                            JournalView(journal: journal)
                         } else {
-                            header(home.people)
-                            if home.people.isEmpty { CityPeek().padding(.horizontal,16) }
-                            if records.isEmpty {
-                                Nothing(icon: "near", title: "みんなの写真を待っています",
-                                        hint: "今日すれ違った人がこのあと追加する写真も、ここに届きます。") {
-                                    Btn("今日の記録に写真を追加") { nav.take(app) }
+                            HStack {
+                                Text("すれ違った人の写真").font(.headline)
+                                Spacer()
+                                Button { nav.take(app) } label: {
+                                    Label(journal.post == nil ? "写真を撮る" : "写真を追加", systemImage: "camera")
+                                        .font(.footnote).padding(.horizontal,12).padding(.vertical,8)
+                                        .background(Theme.well, in: Capsule()).frame(minHeight:44)
                                 }
-                            }
+                            }.padding(.horizontal,16)
                             ForEach(Array(records.enumerated()), id: \.element.id) { n, record in
                                 PostCard(record: record).padding(.horizontal, 16)
                                 if n == 4 && records.count > 5 { AdCard() }
                             }
                         }
+                        CityPeek().padding(16)
+                        JournalMemories(journal: journal)
                     } else if app.offline {
                         Nothing(icon: "swap", title: "接続できません", hint: "通信環境を確認してください。") {
                             Btn("再読み込み") { Task { await app.refreshAll() } }
@@ -41,27 +46,6 @@ struct HomeView: View {
         }
     }
 
-    private func header(_ people: [Person]) -> some View {
-        HStack {
-            Text("今日の記録").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 4)
-            Button { nav.push(.encountersList) } label: {
-                HStack(spacing: 5) {
-                    HStack(spacing: -7) {
-                        ForEach(people.prefix(3)) { person in
-                            Avatar(uid: person.uid, name: person.name, iconv: person.iconv, size: 24)
-                                .clipShape(Circle()).overlay(Circle().stroke(.black, lineWidth: 1.5))
-                        }
-                    }
-                    Text("\(people.count)人とすれ違った").font(.caption)
-                    Icon(name: "right", size: 14)
-                }
-                .frame(minHeight: 44).foregroundStyle(Theme.quiet)
-            }
-            .accessibilityLabel("今日すれ違った\(people.count)人の一覧")
-        }
-        .padding(.horizontal, 16).frame(minHeight: 54)
-    }
 }
 
 /// 位置情報がオフのときの帯（.notice）
@@ -112,6 +96,7 @@ struct Nothing<Buttons: View>: View {
 struct PostCard: View {
     @EnvironmentObject var app: AppModel
     let record: DayRecord
+    var viaConnection = false
     @State private var selection: String?
     @State private var burst = false
     @State private var menu = false
@@ -122,7 +107,7 @@ struct PostCard: View {
     private var post: Post { record.photos.first { $0.id == selection } ?? record.photos[0] }
     private var sub: String {
         if post.friend { return "友達" }
-        if post.times == 0 { return "フォロー中" }
+        if viaConnection || post.times == 0 { return "フォロー中" }
         if post.times == 1 { return "初めてのすれ違い" }
         return post.times > 3 ? "4回以上のすれ違い" : "\(post.times)回目のすれ違い"
     }

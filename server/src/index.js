@@ -1,4 +1,4 @@
-import { community } from './community.js';
+import { community, visibleGathering } from './community.js';
 // Walkshake のサーバー（Cloudflare Worker + D1）
 //
 // すれ違いの判定は3つ：
@@ -326,7 +326,7 @@ async function me(env, prof, albums) {
   // 次の日本時間9:30に対応する1年前の写真を確認。30日分の一覧からは判定できない。
   const morning = dayOf(now + DAY - (9 * 3600 + 30 * 60));
   const anniversary = String(Number(morning.slice(0, 4)) - 1) + morning.slice(4);
-  const [tot, todayN, prefs, cal, stories, fr, likes, todayPost, memories, reminder] = await env.DB.batch([
+  const [tot, todayN, prefs, cal, stories, fr, likes, todayPost, memories, reminder, starts] = await env.DB.batch([
     env.DB.prepare(`SELECT count(DISTINCT b) AS n, count(*) AS rows, (SELECT count(DISTINCT p.country) FROM profiles p JOIN enc e ON e.b=p.uid WHERE e.a=?1 AND p.country != '') AS countries FROM enc WHERE a = ?1`).bind(uid),
     env.DB.prepare(`SELECT count(DISTINCT b) AS n FROM enc WHERE a = ?1 AND day = ?2`).bind(uid, today),
     env.DB.prepare(`SELECT p.pref AS pref, count(DISTINCT e.b) AS n FROM enc e JOIN profiles p ON p.uid = e.b WHERE e.a = ?1 AND p.pref != '' GROUP BY p.pref ORDER BY n DESC`).bind(uid),
@@ -339,6 +339,10 @@ async function me(env, prof, albums) {
     env.DB.prepare(`SELECT id, day, created, scope FROM posts WHERE uid = ?1 AND kind IN (${kinds}) AND deleted = 0 AND hidden = 0
                     AND day IN (?2, ?3, ?4, ?5) ORDER BY day DESC, created, rowid`).bind(uid, dayOf(now - DAY), dayOf(now - 7 * DAY), monthAgo, yearAgo),
     env.DB.prepare(`SELECT 1 FROM posts WHERE uid = ?1 AND day = ?2 AND kind IN (${kinds}) AND deleted = 0 AND hidden = 0 LIMIT 1`).bind(uid, anniversary),
+    env.DB.prepare(`SELECT g.id, g.start FROM attendance a JOIN gatherings g ON g.id=a.event
+       WHERE a.uid=?1 AND g.cancelled=0 AND g.start>?2 AND g.start<=?3 AND ${visibleGathering}
+       AND NOT EXISTS(SELECT 1 FROM mutes WHERE uid=?1 AND other=g.owner)
+       ORDER BY g.start,g.id LIMIT 100`).bind(uid, now+1800, now+7*DAY),
   ]);
   const friends = [], requests = [], sent = [];
   for (const r of fr.results) {
@@ -352,6 +356,7 @@ async function me(env, prof, albums) {
     memories: albums ? groupDays(memories.results) : memories.results.map(({ id, day }) => ({ id, day })),
     calendar: albums ? groupDays(cal.results) : cal.results.map(({ id, day }) => ({ id, day })), stories: stories.results.map((s) => ({ id: s.id, created: s.created, poll: s.poll_a ? { a: s.poll_a, b: s.poll_b } : null })),
     todayPost: todayPost.results[0] || null, friends, requests, sent, now,
+    eventStarts: starts.results,
     reminderDay: reminder.results.length ? morning : null,
     email: (await env.DB.prepare(`SELECT email FROM emails WHERE uid = ?1`).bind(uid).first())?.email || null,
     handleChangeAt: ((await env.DB.prepare(`SELECT max(t) AS t FROM handle_changes WHERE uid = ?1`).bind(uid).first())?.t || 0) + 30 * DAY,
@@ -387,13 +392,36 @@ async function activity(env, me, postId) {
 async function notices(env, me) {
   const rel = await relation(env, me);
   const [ns, mine] = await env.DB.batch([
-    env.DB.prepare(`SELECT n.*, p.name FROM notices n LEFT JOIN profiles p ON p.uid = n.other WHERE n.uid = ?1 ORDER BY n.t DESC LIMIT 60`).bind(me),
+    env.DB.prepare(`SELECT n.*,p.name,g.title AS eventTitle
+      FROM notices n JOIN profiles p ON p.uid=n.other
+      LEFT JOIN gatherings g ON n.kind IN ('event_news','event_cancel') AND g.id=n.post AND g.owner=n.other
+      WHERE n.uid=?1 AND n.other!=?1
+        AND NOT EXISTS (SELECT 1 FROM mutes WHERE uid=?1 AND other=n.other)
+        AND NOT EXISTS (SELECT 1 FROM blocks WHERE (uid=?1 AND other=n.other) OR (uid=n.other AND other=?1))
+        AND (n.kind!='follow' OR EXISTS (SELECT 1 FROM follows WHERE src=n.other AND dst=?1))
+        AND (n.kind!='like' OR EXISTS (SELECT 1 FROM likes WHERE uid=n.other AND post=n.post))
+        AND (n.kind!='react' OR EXISTS (SELECT 1 FROM reactions WHERE uid=n.other AND post=n.post AND emoji=n.text))
+        AND (n.kind NOT IN ('comment','like','react') OR EXISTS
+          (SELECT 1 FROM posts WHERE uid=?1 AND id=n.post AND deleted=0 AND hidden=0))
+        AND (n.kind NOT IN ('event_news','event_cancel') OR (
+          g.id IS NOT NULL AND g.cancelled=(n.kind='event_cancel') AND ${visibleGathering}
+          AND EXISTS(SELECT 1 FROM attendance WHERE uid=?1 AND event=g.id)))
+      ORDER BY n.t DESC,n.rowid DESC LIMIT 120`).bind(me),
     env.DB.prepare(`SELECT DISTINCT owner FROM likes WHERE uid = ?1`).bind(me),
   ]);
   const iLiked = new Set(mine.results.map((r) => r.owner));
-  return ns.results.filter((n) => !rel.blocked.has(n.other)).map((n) => {
+  const seen = new Set();
+  return ns.results.filter((n) => {
+    if (n.kind === "friend_req" && !rel.got.has(n.other)) return false;
+    if (["friend_ok","comment"].includes(n.kind) && !rel.friends.has(n.other)) return false;
+    if (n.kind === "comment") return true;
+    const group = JSON.stringify([n.kind,n.other,n.post]);
+    if (seen.has(group)) return false;
+    seen.add(group);
+    return true;
+  }).slice(0,60).map((n) => {
     const known = rel.friends.has(n.other) || iLiked.has(n.other) || ["follow", "friend_req", "friend_ok", "comment", "often"].includes(n.kind);
-    return { id: n.id, kind: n.kind, other: n.other, name: known ? n.name : null, post: n.post, text: n.text, t: n.t };
+    return { id: n.id, kind: n.kind, other: n.other, name: n.eventTitle ?? (known ? n.name : null), post: n.post, text: n.text, t: n.t };
   });
 }
 

@@ -56,18 +56,17 @@ final class AppModel: ObservableObject {
     @Published var powerSave: Bool { didSet { ud.set(powerSave, forKey: "powerSave"); if started { loc.start(highAccuracy: !powerSave) } } }
     @Published var bleOn: Bool { didSet { ud.set(bleOn, forKey: "bleOn"); applyBLE() } }
     @Published var noMoving: Bool { didSet { ud.set(noMoving, forKey: "noMoving"); noMoving ? motion.start() : motion.stop() } }
-    @Published var notifyHour: Int { didSet { ud.set(notifyHour, forKey: "notifyHour"); Notifier.scheduleSummary(hour: notifyHour, count: home?.people.count) } }
-    @Published var yearAgo: Bool {
+    @Published var alerts: AlertPreferences {
         didSet {
-            ud.set(yearAgo, forKey: "yearAgo")
-            Notifier.scheduleYearAgo(on: yearAgo ? me?.reminderDay : nil)
+            ud.set(try? JSONEncoder().encode(alerts), forKey: "alertPreferences")
+            reconcileAlerts()
         }
     }
+    @Published var alertDestination: String?
     @Published var zones: [Zone] { didSet { ud.set(try? JSONEncoder().encode(zones), forKey: "zones") } }
     // テスト用（自分タブの一番下のバージョンを5回押すと出る）
     @Published var debug: Bool { didSet { ud.set(debug, forKey: "debug") } }
     @Published var noDelay: Bool { didSet { ud.set(noDelay, forKey: "noDelay") } }
-    @Published var notifyDebug: Bool { didSet { ud.set(notifyDebug, forKey: "notifyDebug") } }
 
     // 画面の状態
     @Published var revealedDay: String { didSet { ud.set(revealedDay, forKey: "revealedDay") } }
@@ -113,11 +112,11 @@ final class AppModel: ObservableObject {
     private var tokenAt = Date.distantPast
     private var started = false
     private var inZone = false
-    private var knownNotices = Set<String>()
+    private var delivery: InboxDelivery
 
     private init() {
         let d = UserDefaults.standard
-        d.register(defaults: ["bleOn": true, "notifyDebug": false, "noMoving": true, "notifyHour": 21, "yearAgo": true])
+        d.register(defaults: ["bleOn": true, "noMoving": true, "notifyHour": 21, "yearAgo": true])
         uid = d.string(forKey: "uid") ?? ""
         key = d.string(forKey: "key") ?? ""
         name = d.string(forKey: "name") ?? ""
@@ -127,12 +126,14 @@ final class AppModel: ObservableObject {
         powerSave = d.bool(forKey: "powerSave")
         bleOn = d.bool(forKey: "bleOn")
         noMoving = d.bool(forKey: "noMoving")
-        notifyHour = d.integer(forKey: "notifyHour")
-        yearAgo = d.bool(forKey: "yearAgo")
+        let oldHour = d.integer(forKey:"notifyHour")
+        alerts = d.data(forKey:"alertPreferences").flatMap { try? JSONDecoder().decode(AlertPreferences.self,from:$0) }
+            ?? AlertPreferences(hour:(18...21).contains(oldHour) ? oldHour : 21,year:d.bool(forKey:"yearAgo"))
+        delivery = d.data(forKey:"inboxDelivery").flatMap { try? JSONDecoder().decode(InboxDelivery.self,from:$0) } ?? InboxDelivery()
+        Notifier.migrate()
         zones = (d.data(forKey: "zones")).flatMap { try? JSONDecoder().decode([Zone].self, from: $0) } ?? []
         debug = d.bool(forKey: "debug")
         noDelay = d.bool(forKey: "noDelay")
-        notifyDebug = d.bool(forKey: "notifyDebug")
         revealedDay = d.string(forKey: "revealedDay") ?? ""
         revealedCount = d.integer(forKey: "revealedCount")
         noticesSeenAt = d.double(forKey: "noticesSeenAt")
@@ -222,6 +223,12 @@ final class AppModel: ObservableObject {
     private func adopt(_ r: [String: Any]) async -> EmailResult? {
         guard r["existing"] as? Bool == true, let u = r["uid"] as? String, let k = r["key"] as? String else { return nil }
         stopEngines()
+        Notifier.reset()
+        delivery = InboxDelivery()
+        notices = []
+        noticesSeenAt = 0
+        alertDestination = nil
+        for item in ["home","me"] { try? FileManager.default.removeItem(at:Self.cacheURL(item)) }
         network = NetworkSnapshot(); city = nil; uid = u; key = k
         name = r["name"] as? String ?? ""
         if let h = r["handle"] as? String { ud.set(h, forKey: "handle") }
@@ -247,12 +254,25 @@ final class AppModel: ObservableObject {
     func finishOnboarding() {
         onboarded = true
         startEnginesIfReady()
-        Notifier.scheduleSummary(hour: notifyHour, count: nil)
         Task { await refreshAll() }
     }
 
     func requestNotifications() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
+            if granted { Task { @MainActor in AppModel.shared.reconcileAlerts() } }
+        }
+    }
+
+    func reconcileAlerts() {
+        guard registered, onboarded else { return }
+        Notifier.reconcile(account:uid,preferences:alerts,home:home,me:me)
+    }
+
+    func discardEvent(_ id:String) {
+        me?.eventStarts?.removeAll { $0.id == id }
+        notices.removeAll { $0.kind.hasPrefix("event_") && $0.post == id }
+        reconcileAlerts()
+        if let me { try? JSONEncoder().encode(me).write(to:Self.cacheURL("me"),options:.atomic) }
     }
 
     func addZoneHere(_ label: String) -> Bool {
@@ -301,7 +321,7 @@ final class AppModel: ObservableObject {
         guard onboarded else { return }
         startEnginesIfReady()
         loc.nudge()
-        Task { await refreshAll(reveal: true) }
+        Task { await refreshAll() }
     }
 
     nonisolated func wentBackground() {
@@ -422,20 +442,20 @@ final class AppModel: ObservableObject {
                 Task { await refreshAll() }
             }
         }
+        let account = uid
         async let h = API.get("v1/home", ["albums": "1", "nodelay": noDelay ? "1" : "0"], as: HomeData.self)
         async let m = API.get("v1/me", ["albums": "1"], as: MeData.self)
         async let n = API.get("v1/notices", as: [Notice].self)
         let (hh, mm, nn) = await (h, m, n)
+        guard account == uid, !Task.isCancelled else { return }
         offline = hh == nil
         if let hh, hh.day == Day.today() {
             let before = Set(home?.people.map(\.uid) ?? [])
-            for p in hh.people where !before.contains(p.uid) && home != nil {
-                Log.add("すれ違った：\(p.name)")
-                if notifyDebug { Notifier.now("\(p.name)とすれ違った", "テスト用の通知") }
+            if home?.day != hh.day || before != Set(hh.people.map(\.uid)) {
+                Task { await loadNetwork() }
             }
             home = hh
             try? JSONEncoder().encode(hh).write(to: Self.cacheURL("home"), options: .atomic)
-            Notifier.scheduleSummary(hour: notifyHour, count: hh.people.count)
             // 開いたときの演出：今日、前回より人が増えていたら
             let today = Day.today()
             if revealedDay != today { revealedDay = today; revealedCount = 0 }
@@ -446,17 +466,14 @@ final class AppModel: ObservableObject {
             try? JSONEncoder().encode(mm).write(to: Self.cacheURL("me"), options: .atomic)
             if let h = mm.profile.handle { ud.set(h, forKey: "handle") }
             name = mm.profile.name
-            Notifier.scheduleYearAgo(on: yearAgo ? mm.reminderDay : nil)
         }
+        reconcileAlerts()
         if let nn {
-            // 新しいお知らせは通知にも出す（アプリを開いたとき・裏で更新したとき）
-            if !knownNotices.isEmpty {
-                for x in nn where !knownNotices.contains(x.id) && x.t > noticesSeenAt {
-                    Notifier.now("Walkshake", Self.noticeText(x))
-                }
-            }
-            knownNotices = Set(nn.map(\.id))
             notices = nn
+            let send = delivery.consume(nn, now:Date(), seen:noticesSeenAt,
+                background:UIApplication.shared.applicationState == .background, account:uid, preferences:alerts)
+            ud.set(try? JSONEncoder().encode(delivery), forKey:"inboxDelivery")
+            if send { Notifier.inbox(account:uid) }
         }
         lastSync = Date()
         // テスト用：何で拾えたか
@@ -468,19 +485,6 @@ final class AppModel: ObservableObject {
     func revealDone() {
         revealedCount = home?.people.count ?? 0
         showReveal = false
-    }
-
-    static func noticeText(_ n: Notice) -> String {
-        let who = n.name ?? "だれか"
-        switch n.kind {
-        case "like": return "\(who)が♡した"
-        case "react": return "\(who)が\(n.text ?? "")でリアクションした"
-        case "comment": return "\(who)からコメント：\(n.text ?? "")"
-        case "friend_req": return "\(who)から友達の申請"
-        case "friend_ok": return "\(who)と友達になった"
-        case "often": return "よくすれ違う人がいる（\(who)）"
-        default: return "お知らせ"
-        }
     }
 
     static func label(_ m: String) -> String {
@@ -514,7 +518,7 @@ final class AppModel: ObservableObject {
 
     func mute(_ other: String) {
         removeLocal(other)
-        Task { await API.post("v1/mute", ["other": other]) }
+        Task { await API.post("v1/mute", ["other": other]); await refreshAll() }
     }
 
     func block(_ other: String) {
@@ -530,6 +534,9 @@ final class AppModel: ObservableObject {
     private func removeLocal(_ other: String) {
         home?.people.removeAll { $0.uid == other }
         home?.feed.removeAll { $0.uid == other }
+        notices.removeAll { $0.other == other }
+        reconcileAlerts()
+        if let home { try? JSONEncoder().encode(home).write(to:Self.cacheURL("home"), options:.atomic) }
     }
 
     private func update(_ id: String, _ f: (inout Post) -> Void) {

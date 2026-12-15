@@ -38,11 +38,11 @@ enum HomeJournalChecks {
         var home = HomeData(people: [], feed: [], now: 0)
         precondition(home.showsJournal)
         home.people = [Person(uid: "other", name: "B", iconv: 0, friend: false, times: 1, first: 0)]
-        precondition(!home.showsJournal)
+        precondition(home.showsJournal)
         home.people = []
         home.feed = [Post(id: "friend", uid: "F", kind: "today", created: 0, scope: "friends", poll: nil,
                           name: "F", iconv: 0, friend: true, times: 0, liked: false, canComment: true, vote: -1)]
-        precondition(!home.showsJournal)
+        precondition(home.showsJournal)
         let other = Post(id: "p1", uid: "B", kind: "album", created: 15, scope: "all", poll: nil,
                          name: "B", iconv: 0, friend: false, times: 1, liked: false, canComment: false, vote: -1)
         let another = Post(id: "p2", uid: "B", kind: "album", created: 35, scope: "all", poll: nil,
@@ -50,6 +50,10 @@ enum HomeJournalChecks {
         home.feed = [another, home.feed[0], other]
         precondition(home.records.map(\.id) == ["B","F"])
         precondition(home.records.first?.photos.map(\.id) == ["p1","p2"])
+        precondition(home.connectionRecords.count == 2)
+        home.people = [Person(uid:"B", name:"B", iconv:0, friend:false, times:1, first:0)]
+        precondition(!home.showsJournal && home.encounterRecords.map(\.id) == ["B"])
+        precondition(home.connectionRecords.map(\.id) == ["F"])
         let tomorrow = HomeData(people: [], feed: home.feed, now: 86400)
         precondition(tomorrow.records.isEmpty)
         precondition(me.record(on: "2026-12-14")?.items.count == 1)
