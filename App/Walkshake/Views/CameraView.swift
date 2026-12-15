@@ -315,11 +315,15 @@ struct CameraView: View {
 
     private var editScreen: some View {
         ZStack {
+            // 上下の位置は安全領域とキーボードの高さから自分で決める（キーボードで見出しがずれないように）
             VStack(spacing: 0) {
                 if tool == nil { editHeader } else { toolHeader }
                 Spacer(minLength: 0)
-                if let t = tool { toolPanel(t) } else { editFooter }
+                if let t = tool { toolPanel(t) } else { editFooter.padding(.bottom, insets.bottom) }
             }
+            .padding(.top, insets.top)
+            .frame(width: screen.width, height: screen.height)
+            .ignoresSafeArea()
             noticeView
             if posting {
                 ProgressView().tint(.white).scaleEffect(1.3)
@@ -528,7 +532,7 @@ struct CameraView: View {
             }
         }
         .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 8)
-        .padding(.bottom, keyboard > 0 ? max(0, keyboard - insets.bottom) : 0)
+        .padding(.bottom, keyboard > 0 ? keyboard : insets.bottom)
         .frame(maxWidth: .infinity)
         .background(
             UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous)
@@ -536,7 +540,7 @@ struct CameraView: View {
                 .background(.ultraThinMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous))
                 .ignoresSafeArea(edges: .bottom)
         )
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if keyboard == 0 { panelHeight = $0 + insets.bottom } }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if keyboard == 0 { panelHeight = $0 } }
         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 
