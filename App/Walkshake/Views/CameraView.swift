@@ -126,18 +126,10 @@ struct CameraView: View {
                 .onAppear { screen = CGSize(width: g.size.width, height: max(screen.height, g.size.height)) }
                 .onChange(of: g.size) { _, v in if v.height >= screen.height - 1 || v.width != screen.width { screen = v } }
         }.ignoresSafeArea())
-        // 上下の安全領域（キーボードの分は含めない）
-        .background(GeometryReader { g in
-            Color.clear
-                .onAppear { insets = g.safeAreaInsets }
-                .onChange(of: g.safeAreaInsets) { _, v in
-                    insets.top = v.top
-                    if v.bottom < 80 { insets.bottom = v.bottom }
-                }
-        })
         .foregroundColor(.white)
         .preferredColorScheme(.dark)
         .onAppear {
+            readInsets()
             cam.start()
             fonts.load()
             #if DEBUG
@@ -315,13 +307,18 @@ struct CameraView: View {
 
     private var editScreen: some View {
         ZStack {
-            // 上下の位置は安全領域とキーボードの高さから自分で決める（キーボードで見出しがずれないように）
-            VStack(spacing: 0) {
-                if tool == nil { editHeader } else { toolHeader }
-                Spacer(minLength: 0)
-                if let t = tool { toolPanel(t) } else { editFooter.padding(.bottom, insets.bottom) }
+            // 上下の位置は安全領域とキーボードの高さから自分で決める（見出しと下のパネルは別々に置き、押し合わない）
+            ZStack {
+                VStack(spacing: 0) {
+                    if tool == nil { editHeader } else { toolHeader }
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, insets.top)
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    if let t = tool { toolPanel(t) } else { editFooter.padding(.bottom, insets.bottom) }
+                }
             }
-            .padding(.top, insets.top)
             .frame(width: screen.width, height: screen.height)
             .ignoresSafeArea()
             noticeView
@@ -1121,6 +1118,7 @@ struct CameraView: View {
     }
 
     private func enterEdit(_ img: UIImage) {
+        readInsets()
         raw = img
         base = img
         pixel = nil
@@ -1464,6 +1462,13 @@ struct CameraView: View {
         let p = d.split(separator: "-")
         guard p.count == 3, let m = Int(p[1]), let dd = Int(p[2]) else { return d }
         return "\(m)月\(dd)日"
+    }
+
+    /// 画面の上下の安全領域。ウインドウから直接読む（キーボードの影響を受けない）
+    private func readInsets() {
+        let w = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        if let i = w?.safeAreaInsets { insets = EdgeInsets(top: i.top, leading: i.left, bottom: i.bottom, trailing: i.right) }
+        if let b = w?.bounds.size, b.height > 0 { screen = b }
     }
 
     private func showNotice(_ s: String) {
