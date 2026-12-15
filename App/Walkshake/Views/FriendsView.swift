@@ -261,6 +261,7 @@ struct SearchView: View {
         Task {
             found = await app.findUser(q, viaLink: link)
             searched = true
+            if link, let id=found?.uid, app.network.users.contains(where: { $0.uid == id && $0.official==1 }) { return }
             if link, let f = found, f.found, let uid = f.uid, f.friend != true, f.sent != true {
                 confirm = FriendAsk(user: Friend(uid: uid, name: f.name ?? "", handle: f.handle, iconv: f.iconv ?? 0), kind: f.got == true ? .accept : .apply)
             }

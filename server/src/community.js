@@ -165,9 +165,10 @@ export async function community(
       const [insert] = await env.DB.batch([
         q("INSERT OR IGNORE INTO follows VALUES(?1,?2,?3)", u, v, now),
         q(
-          "UPDATE friends SET status='ok' WHERE ((a=?1 AND b=?2) OR (b=?1 AND a=?2)) AND EXISTS(SELECT 1 FROM follows WHERE src=?2 AND dst=?1)",
+          "UPDATE friends SET status='ok',t=?3 WHERE status!='ok' AND ((a=?1 AND b=?2) OR (b=?1 AND a=?2)) AND EXISTS(SELECT 1 FROM follows WHERE src=?2 AND dst=?1)",
           u,
           v,
+          now,
         ),
         q(
           "INSERT OR IGNORE INTO friends SELECT ?1,?2,'ok',?3 WHERE EXISTS(SELECT 1 FROM follows WHERE src=?2 AND dst=?1) AND NOT EXISTS(SELECT 1 FROM friends WHERE a=?2 AND b=?1)",
@@ -199,7 +200,19 @@ export async function community(
             dayOf(now),
           )
         : [];
+      const stats = await one(
+        `SELECT
+       (SELECT count(DISTINCT b) FROM enc WHERE a=?1 AND day>=?2) AS week,
+       (SELECT count(DISTINCT b) FROM enc WHERE a=?1 AND day>=?3 AND day<?2) AS previous,
+       (SELECT count(*) FROM likes WHERE owner=?1) AS hearts,
+       (SELECT count(*) FROM follows WHERE dst=?1 AND since>=?4) AS newFans`,
+        u,
+        dayOf(now - 6 * 86400),
+        dayOf(now - 13 * 86400),
+        Math.floor((now + 32400) / 86400) * 86400 - 32400,
+      );
       return json({
+        stats,
         users,
         shared,
         heat: !!prefs?.heat,
@@ -216,7 +229,7 @@ export async function community(
         k,
       );
       const events = await all(
-        `SELECT g.id,g.title,g.venue,g.detail,g.lat,g.lon,g.start,g.end,g.capacity,g.badge,g.announcement,g.question,g.choiceA,g.choiceB,
+        `SELECT g.id,g.title,g.cover,g.venue,g.detail,g.lat,g.lon,g.start,g.end,g.capacity,g.badge,g.announcement,g.question,g.choiceA,g.choiceB,
    g.owner=?1 AS mine, CASE WHEN g.owner=?1 THEN g.secret END AS code, m.uid IS NOT NULL AS joined,m.vote, o.uid IS NOT NULL AS official,
    (SELECT count(*) FROM attendance WHERE event=g.id) AS participants,
    (SELECT count(*) FROM attendance WHERE event=g.id AND vote=0) AS votesA,
@@ -283,7 +296,7 @@ export async function community(
         return fail("poll");
       await env.DB.batch([
         q(
-          "INSERT INTO gatherings(id,owner,title,venue,detail,lat,lon,start,end,capacity,secret,ticket,badge,question,choiceA,choiceB) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+          "INSERT INTO gatherings(id,owner,title,venue,detail,lat,lon,start,end,capacity,secret,ticket,badge,question,choiceA,choiceB,cover) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
           eid,
           u,
           title,
@@ -300,6 +313,11 @@ export async function community(
             ? b.badge
             : "star",
           ...opts,
+          ["HomeMorning", "HomeDay", "HomeEvening", "HomeNight"].includes(
+            b.cover,
+          )
+            ? b.cover
+            : "HomeEvening",
         ),
         q(
           "INSERT INTO attendance(event,uid,joined) VALUES(?1,?2,?3)",
@@ -345,6 +363,22 @@ export async function community(
       : fail("full");
   }
   if (!e.member) return fail("member");
+  if (b.op === "recap" && now >= e.end) {
+    const participants = await one(
+      "SELECT count(*) AS n FROM attendance WHERE event=?1",
+      e.id,
+    );
+    if (participants.n < 10) return json({ limited: true });
+    const data = await one(
+      `WITH members AS (SELECT uid,joined FROM attendance WHERE event=?1)
+      SELECT (SELECT count(*) FROM (SELECT DISTINCT x.a,x.b FROM enc x JOIN members l ON l.uid=x.a JOIN members r ON r.uid=x.b WHERE x.a<x.b AND (x.first BETWEEN max(?2,l.joined,r.joined) AND ?3 OR x.last BETWEEN max(?2,l.joined,r.joined) AND ?3))) AS pairs,
+      (SELECT count(*) FROM friends f JOIN members l ON l.uid=f.a JOIN members r ON r.uid=f.b WHERE f.status='ok' AND f.t BETWEEN max(?2,l.joined,r.joined) AND ?3) AS friends`,
+      e.id,
+      e.start,
+      e.end - 1,
+    );
+    return json({ limited: false, ...data });
+  }
   if (b.op === "leave" && u !== e.owner) {
     await env.DB.batch([
       q("DELETE FROM attendance WHERE event=?1 AND uid=?2", id, u),

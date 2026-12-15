@@ -58,7 +58,8 @@ struct CityMapView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
     @State private var position: MapCameraPosition = .automatic
-    @State private var age = 0, tab = 0
+    @State private var age = 0
+    @State private var tab = 0
     @State private var selected: CityZone?
     @State private var focused = false
     private var zones: [CityZone] { (app.city?.zones ?? []).filter { $0.age == age } }

@@ -56,6 +56,13 @@ struct JournalView: View {
                 }
             }
             .padding(.vertical, 18)
+            if let s=app.network.stats, s.week+s.previous>0 {
+                HStack{
+                    Label("直近7日間に"+String(s.week)+"人とすれ違い",systemImage:"figure.walk")
+                    Spacer()
+                    Text("前週 "+String(s.previous)+"人").foregroundStyle(Theme.quiet)
+                }.font(.footnote).padding(.bottom,16)
+            }
             if !journal.memories.isEmpty {
                 Divider().overlay(Theme.line)
                 Text("あの日の写真").font(.headline).padding(.vertical, 16)

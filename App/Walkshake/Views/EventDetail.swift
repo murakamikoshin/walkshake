@@ -2,6 +2,7 @@ import PhotosUI
 import SwiftUI
 
 struct EventDetail: View {
+    @State private var stats: EventStats?
     let id: String
     @EnvironmentObject var app: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -75,7 +76,7 @@ struct EventDetail: View {
     }
     private func banner(_ e: Gathering) -> some View {
         ZStack(alignment: .bottomLeading) {
-            Image(e.badge == "music.note" ? "HomeNight" : e.badge == "leaf" ? "HomeDay" : "HomeEvening").resizable()
+            Image(e.cover).resizable()
                 .scaledToFill().frame(height: 192).frame(maxWidth: .infinity).clipped()
             LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 8) {
@@ -186,8 +187,14 @@ struct EventDetail: View {
     @ViewBuilder private func summary(_ e: Gathering) -> some View {
         BlockTitle("イベントの記録")
         let label = "参加 \(e.participants)人 · 写真 \(e.photos)枚 · 投票 \(e.votesA+e.votesB)票"
-        Text(label)
-        ShareLink(item: e.title + "\n" + label + "\n#Walkshake") { Label("記録をシェア", systemImage: "square.and.arrow.up") }
+        let extra = stats?.pairs.map { "\nすれ違い \($0)組 · 新しい友達 \(stats?.friends ?? 0)組" } ?? ""
+        Text(label + extra).task(id: e.id) {
+            stats = try? await Community.load("recap", EventStats.self, ["event": e.id])
+        }
+        Hint("10人以上のイベントでは参加者同士の開催中の記録を集計します。会場内に限りません。")
+        ShareLink(item: e.title + "\n" + label + extra + "\n#Walkshake") {
+            Label("記録をシェア", systemImage: "square.and.arrow.up")
+        }
     }
     private func loadPhotos() async {
         guard event?.joined == 1 else {

@@ -6,7 +6,13 @@ struct SocialAccount: Decodable, Identifiable {
     let iconv, official, following, follower, fans: Int
 }
 struct SharedArtist: Decodable { let uid, name: String }
+struct Weekly: Decodable { let week, previous, hearts, newFans: Int }
+struct EventStats: Decodable {
+    let limited: Bool
+    let pairs, friends: Int?
+}
 struct NetworkSnapshot: Decodable {
+    var stats: Weekly?
     var users: [SocialAccount] = []
     var shared: [SharedArtist] = []
     var heat = false, fandom = false
@@ -20,7 +26,7 @@ struct CityZone: Decodable, Identifiable {
     var lon: Double { (Double(x) + 0.5) / 80 }
 }
 struct Gathering: Decodable, Identifiable {
-    let id, title, venue, detail, badge, announcement, question, choiceA, choiceB: String
+    let id, title, cover, venue, detail, badge, announcement, question, choiceA, choiceB: String
     let start, end: Double
     let lat, lon: Double?
     let code: String?

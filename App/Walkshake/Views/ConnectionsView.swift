@@ -3,7 +3,8 @@ import SwiftUI
 struct FollowButton: View {
     @EnvironmentObject var app: AppModel
     let uid: String
-    @State private var ask = false, busy = false
+    @State private var ask = false
+    @State private var busy = false
     private var person: SocialAccount? { app.network.users.first { $0.uid == uid } }
     private var following: Bool { person?.following == 1 }
     var body: some View {

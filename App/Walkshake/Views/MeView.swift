@@ -223,6 +223,9 @@ struct ZukanView: View {
                 Text("\(counts.count) ").font(.system(size: 74, weight: .bold)).kerning(-4.4)
                 Text("/ 47").font(.system(size: 25, weight: .medium)).foregroundColor(Theme.quiet)
             }
+            if let stats=app.network.stats {
+                Small("累計いいね "+String(stats.hearts)+"　今日の新しいフォロワー "+String(stats.newFans))
+            }
             Hint("すれ違った相手の登録地域 · \(app.me?.countries ?? 0) 国・地域")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
                 ForEach(prefectures, id: \.self) { p in

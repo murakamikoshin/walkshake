@@ -5,11 +5,20 @@ import SwiftUI
 struct HostEvent: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
-    @State private var name = "", venue = "", detail = "", question = "", first = "", second = ""
-    @State private var start = Date(), end = Date().addingTimeInterval(7200)
-    @State private var listed = false, busy = false, confirm = false
+    @State private var name = ""
+    @State private var venue = ""
+    @State private var detail = ""
+    @State private var question = ""
+    @State private var first = ""
+    @State private var second = ""
+    @State private var start = Date()
+    @State private var end = Date().addingTimeInterval(7200)
+    @State private var listed = false
+    @State private var busy = false
+    @State private var confirm = false
     @State private var pin: CLLocationCoordinate2D?
     @State private var badge = "star"
+    @State private var cover = "HomeEvening"
     @State private var products: [Product] = []
     @State private var choice = ""
     @State private var pending: StoreKit.Transaction?
@@ -65,6 +74,22 @@ struct HostEvent: View {
                 }
             } else {
                 Hint("招待コードを受け取った人だけが参加できます。地図にピンは表示されません。")
+            }
+            BlockTitle("カバー")
+            HStack {
+                ForEach(["HomeMorning", "HomeDay", "HomeEvening", "HomeNight"], id: \.self) { asset in
+                    Button {
+                        cover = asset
+                    } label: {
+                        Image(asset).resizable().scaledToFill().frame(width: 62, height: 64).clipShape(
+                            RoundedRectangle(cornerRadius: 12)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12).stroke(cover == asset ? Theme.acc : .clear, lineWidth: 3)
+                        )
+                    }.accessibilityLabel(
+                        ["HomeMorning": "朝", "HomeDay": "昼", "HomeEvening": "夕方", "HomeNight": "夜"][asset] ?? "カバー")
+                }
             }
             BlockTitle("参加バッジ")
             HStack {
@@ -140,7 +165,8 @@ struct HostEvent: View {
                     }
                 }
                 var body: [String: Any] = [
-                    "title": name, "venue": venue, "detail": detail, "start": Int(start.timeIntervalSince1970),
+                    "cover": cover, "title": name, "venue": venue, "detail": detail,
+                    "start": Int(start.timeIntervalSince1970),
                     "end": Int(end.timeIntervalSince1970), "listed": listed, "badge": badge, "question": question,
                     "a": first, "b": second,
                 ]
@@ -170,7 +196,8 @@ struct JoinEvent: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
     @State private var code = ""
-    @State private var scanning = false, busy = false
+    @State private var scanning = false
+    @State private var busy = false
     var body: some View {
         PageScreen(title: "招待から参加") {
             LabeledField(label: "招待コード", text: $code)

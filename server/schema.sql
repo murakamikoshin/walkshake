@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS gatherings(
  id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, venue TEXT NOT NULL,
  detail TEXT NOT NULL, lat REAL, lon REAL, start INTEGER, end INTEGER, capacity INTEGER,
  secret TEXT UNIQUE NOT NULL, ticket TEXT UNIQUE NOT NULL, cancelled INTEGER DEFAULT 0,
- announcement TEXT DEFAULT '', badge TEXT, question TEXT DEFAULT '', choiceA TEXT DEFAULT '', choiceB TEXT DEFAULT ''
+ cover TEXT DEFAULT 'HomeEvening', announcement TEXT DEFAULT '', badge TEXT, question TEXT DEFAULT '', choiceA TEXT DEFAULT '', choiceB TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS gathering_end ON gatherings(end);
 CREATE TABLE IF NOT EXISTS attendance(event TEXT, uid TEXT, joined INTEGER, vote INTEGER, PRIMARY KEY(event,uid));
