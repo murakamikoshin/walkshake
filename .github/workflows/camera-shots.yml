@@ -33,6 +33,7 @@ jobs:
             xcrun simctl install "$DEV" "$APP"
             xcrun simctl privacy "$DEV" grant camera com.koshin.walkshake || true
             xcrun simctl privacy "$DEV" grant photos com.koshin.walkshake || true
+            xcrun simctl spawn "$DEV" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
             shot() {
               xcrun simctl terminate "$DEV" com.koshin.walkshake || true
               xcrun simctl launch "$DEV" com.koshin.walkshake $ARGS $2; sleep $3

@@ -100,7 +100,7 @@ struct CameraView: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            Color.black.ignoresSafeArea()
             if cam.denied && raw == nil {
                 deniedView
             } else if raw == nil {
@@ -112,9 +112,8 @@ struct CameraView: View {
         .background(GeometryReader { g in
             Color.clear
                 .onAppear { screen = g.size; insets = g.safeAreaInsets }
-                .onChange(of: g.size) { _, v in screen = v; insets = g.safeAreaInsets }
+                .onChange(of: g.size) { _, v in screen = v; if g.safeAreaInsets.bottom < 80 { insets = g.safeAreaInsets } }
         }.ignoresSafeArea())
-        .ignoresSafeArea(.keyboard)
         .foregroundColor(.white)
         .preferredColorScheme(.dark)
         .onAppear {
@@ -295,10 +294,6 @@ struct CameraView: View {
 
     private var editScreen: some View {
         ZStack {
-            canvasArea
-            if tool == nil || tool == .filter || tool == .poll {
-                shade(edit: true).allowsHitTesting(false)
-            }
             VStack(spacing: 0) {
                 if tool == nil { editHeader } else { toolHeader }
                 Spacer(minLength: 0)
@@ -309,6 +304,17 @@ struct CameraView: View {
                 ProgressView().tint(.white).scaleEffect(1.3)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.opacity(0.35)).ignoresSafeArea()
             }
+        }
+        // 写真は画面いっぱいに敷き、キーボードが出ても動かさない（操作の部分だけキーボードの上に上がる）
+        .background {
+            ZStack(alignment: .top) {
+                canvasArea
+                if tool == nil || tool == .filter || tool == .poll {
+                    shade(edit: true).allowsHitTesting(false)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea()
         }
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: tool)
     }
@@ -335,7 +341,6 @@ struct CameraView: View {
             }
         }
         .frame(width: screen.width, height: screen.height, alignment: .top)
-        .ignoresSafeArea()
     }
 
     private var fittedSize: CGSize {
@@ -660,8 +665,8 @@ struct CameraView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 3), spacing: 7) {
                 ForEach(0..<12, id: \.self) { k in
                     Button { placeSticker(k) } label: {
-                        StickerView(kind: k, text: Studio.dateStamp(), unit: 78)
-                            .scaleEffect(k == 6 ? 0.75 : 0.9)
+                        StickerView(kind: k, text: Studio.dateStamp(), unit: 96)
+                            .scaleEffect(k == 6 ? 0.72 : 0.86)
                             .frame(maxWidth: .infinity).frame(height: 62)
                             .clipped()
                             .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.05)))
@@ -690,12 +695,15 @@ struct CameraView: View {
     // ペン
     private var penPanel: some View {
         VStack(spacing: 9) {
-            HStack(spacing: 6) {
-                ForEach(0..<4, id: \.self) { k in
-                    Button { penKind = k } label: { chipLabel(["ペン", "マーカー", "ネオン", "消しゴム"][k], on: penKind == k) }
-                        .buttonStyle(StudioPress())
+            HStack(spacing: 4) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(0..<4, id: \.self) { k in
+                            Button { penKind = k; haptic(.selection) } label: { chipLabel(["ペン", "マーカー", "ネオン", "消しゴム"][k], on: penKind == k) }
+                                .buttonStyle(StudioPress())
+                        }
+                    }
                 }
-                Spacer(minLength: 0)
                 strokeButtons(for: \.pen)
             }
             if penKind != 3 {
@@ -708,12 +716,15 @@ struct CameraView: View {
     // モザイク
     private var maskPanel: some View {
         VStack(spacing: 9) {
-            HStack(spacing: 6) {
-                ForEach(0..<3, id: \.self) { k in
-                    Button { maskKind = k } label: { chipLabel(["モザイク", "塗りつぶし", "消しゴム"][k], on: maskKind == k) }
-                        .buttonStyle(StudioPress())
+            HStack(spacing: 4) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(0..<3, id: \.self) { k in
+                            Button { maskKind = k; haptic(.selection) } label: { chipLabel(["モザイク", "塗りつぶし", "消しゴム"][k], on: maskKind == k) }
+                                .buttonStyle(StudioPress())
+                        }
+                    }
                 }
-                Spacer(minLength: 0)
                 strokeButtons(for: \.mask)
             }
             Text(maskKind == 1 ? "名札や住所など、読まれたくない文字は塗りつぶしが確実です" : "顔・車のナンバー・名札・住所・学校名などをなぞって隠せます")
@@ -773,7 +784,7 @@ struct CameraView: View {
     }
 
     private func chipLabel(_ t: String, on: Bool) -> some View {
-        Text(t).font(.system(size: 13, weight: .semibold))
+        Text(t).font(.system(size: 13, weight: .semibold)).lineLimit(1).fixedSize()
             .foregroundColor(on ? Color(hex: 0x101113) : .white)
             .padding(.horizontal, 14).frame(minHeight: 36)
             .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.075)))
