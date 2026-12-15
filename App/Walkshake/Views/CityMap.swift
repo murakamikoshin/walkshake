@@ -23,7 +23,7 @@ struct CityPeek: View {
     var body: some View {
         let zone = app.city?.zones.first { $0.age == 0 }
         let event = app.city?.events.first { $0.coordinate != nil && $0.ends > Date() }
-        let focus = zone?.coordinate ?? event?.coordinate ?? app.loc.lastCoordinate
+        let focus = event?.coordinate ?? zone?.coordinate ?? app.loc.lastCoordinate
         Button {
             nav.select(.map)
         } label: {
@@ -62,6 +62,7 @@ struct CityMapView: View {
     @State private var tab = 0
     @State private var selected: CityZone?
     @State private var focused = false
+    @State private var placeName = ""
     private var zones: [CityZone] { (app.city?.zones ?? []).filter { $0.age == age } }
     private var events: [Gathering] {
         (app.city?.events ?? []).filter { tab == 0 ? $0.lat != nil && $0.ends > Date() : $0.joined == 1 }
@@ -105,7 +106,25 @@ struct CityMapView: View {
                         }
                         Text("多")
                     }.font(.caption).foregroundStyle(Theme.quiet)
-                    if zones.isEmpty { Hint("この時間帯は表示できるエリアがありません。10人未満の場所は表示されません。") } else { leaders }
+                    if zones.isEmpty {
+                        Hint("この時間帯は表示できるエリアがありません。10人未満の場所は表示されません。")
+                    } else {
+                        Text("にぎわうエリア").font(.headline)
+                        leaders
+                        if let selected, zones.contains(where: { $0.id == selected.id }) {
+                            Label(
+                                placeName.isEmpty ? "地図でエリアを確認" : placeName + " 周辺", systemImage: "mappin.circle.fill"
+                            )
+                            .font(.subheadline.bold()).task(id: selected.id) {
+                                placeName = ""
+                                let center = CLLocation(latitude: selected.lat, longitude: selected.lon)
+                                let result = try? await CLGeocoder().reverseGeocodeLocation(center)
+                                if let place = result?.first, !Task.isCancelled {
+                                    placeName = [place.locality, place.subLocality].compactMap { $0 }.joined()
+                                }
+                            }
+                        }
+                    }
                 } else {
                     ProgressView()
                 }
@@ -195,12 +214,13 @@ struct CityMapView: View {
     private var leaders: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack {
-                ForEach(Array(zones.prefix(5))) { z in
+                ForEach(Array(zones.prefix(5).enumerated()), id: \.element.id) { rank, z in
                     Button {
                         position = focusRegion(z.coordinate)
                         selected = z
                     } label: {
-                        Label((z.rising == 1 ? "急上昇 · " : "") + z.label, systemImage: "mappin").font(.caption.bold())
+                        Label((z.rising == 1 ? "急上昇 · " : "") + z.label, systemImage: String(rank + 1) + ".circle.fill")
+                            .font(.caption.bold())
                             .padding(.horizontal, 12).frame(height: 40).background(
                                 z.color.opacity(selected?.id == z.id ? 0.4 : 0.14), in: Capsule())
                     }

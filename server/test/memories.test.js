@@ -348,3 +348,22 @@ test('課金枠はApple応答・購入者・商品で照合、リトライで二
  const first=await host();assert.ok(first.id,JSON.stringify(first));assert.equal((await host()).id,first.id);
  assert.deepEqual(db.prepare("SELECT capacity FROM gatherings").all().map(x=>x.capacity),[100])
 });
+
+test('イベントの集計は終了後の参加者のみ、少人数のすれ違いと友達は非表示',async t=>{
+ const {db,at,call}=album(t);
+ at('2026-12-15T12:00:00');
+ const api=(x,op,extra={})=>call(x,'community',{op,...extra});
+ const start=Date.now()/1000;
+ const {id:event}=await api(uid,'host',{title:'交流会',venue:'会場',listed:true,lat:35,lon:139,start,end:start+3600,cover:"HomeMorning"});
+ assert.equal((await api(uid,'city')).events[0].cover,"HomeMorning");
+ await api(guest,'join',{event});
+ assert.equal((await api(uid,'recap',{event})).status,400);
+ at('2026-12-15T13:00:00');
+ assert.equal((await api(pal,'recap',{event})).status,400);
+ assert.deepEqual(await api(uid,'recap',{event}),{status:200,limited:true});
+ for(let i=0;i<8;i++)db.prepare("INSERT INTO attendance(event,uid,joined) VALUES(?,?,?)").run(event,crypto.randomUUID(),start);
+ db.prepare("INSERT INTO enc VALUES (?,?,?,'ble',?,?)").run(uid,guest,'2026-12-15',start+60,start+60);
+ db.prepare("INSERT INTO enc VALUES (?,?,?,'area',?,?)").run(uid,guest,'2026-12-15',start+80,start+80);
+ db.prepare("INSERT INTO friends VALUES (?,?,'ok',?)").run(uid,guest,start+150);
+ assert.deepEqual(await api(guest,'recap',{event}),{status:200,limited:false,pairs:1,friends:1});
+});

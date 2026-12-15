@@ -2,6 +2,7 @@ import PhotosUI
 import SwiftUI
 
 struct EventDetail: View {
+    @State private var report: UIImage?
     @State private var stats: EventStats?
     let id: String
     @EnvironmentObject var app: AppModel
@@ -192,8 +193,18 @@ struct EventDetail: View {
             stats = try? await Community.load("recap", EventStats.self, ["event": e.id])
         }
         Hint("10人以上のイベントでは参加者同士の開催中の記録を集計します。会場内に限りません。")
-        ShareLink(item: e.title + "\n" + label + extra + "\n#Walkshake") {
-            Label("記録をシェア", systemImage: "square.and.arrow.up")
+        if let report {
+            let image = Image(uiImage: report)
+            image.resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 18))
+            ShareLink(item: image, preview: SharePreview(e.title, image: image)) {
+                Label("画像をシェア", systemImage: "square.and.arrow.up")
+            }
+        } else {
+            Btn("シェア用の画像を作る", kind: .outline) {
+                let renderer = ImageRenderer(content: ReportCard(event: e, summary: label + extra))
+                renderer.scale = 3
+                report = renderer.uiImage
+            }
         }
     }
     private func loadPhotos() async {
@@ -231,5 +242,24 @@ struct EventDetail: View {
                 await refresh()
             } catch { toast(Community.message(error)) }
         }
+    }
+}
+
+private struct ReportCard: View {
+    let event: Gathering
+    let summary: String
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            Image(event.cover).resizable().scaledToFill().frame(width: 360, height: 450).clipped()
+            LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.92)], startPoint: .top, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("walkshake.").font(.system(size: 26, weight: .heavy, design: .rounded))
+                Spacer()
+                Label(event.begins.formatted(date: .numeric, time: .omitted), systemImage: event.badge).foregroundStyle(
+                    Theme.acc)
+                Text(event.title).font(.title.bold()).lineLimit(3)
+                Text(summary).font(.system(size: 15, weight: .semibold)).lineSpacing(6)
+            }.foregroundStyle(.white).padding(24)
+        }.frame(width: 360, height: 450)
     }
 }
