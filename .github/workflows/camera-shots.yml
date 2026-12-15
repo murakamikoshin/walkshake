@@ -50,7 +50,7 @@ jobs:
             shot 09-mask "-debugShoot 1 -debugSample 1 -debugTool mask" 10
             shot 10-poll "-debugShoot 1 -debugSample 1 -debugTool poll" 10
             shot 11-review "-debugShoot 1 -debugSample 1 -debugTool review" 11
-            shot 12-export "-debugShoot 1 -debugSample 1 -debugExport 1" 14
+            shot 12-export "-debugShoot 1 -debugSample 1 -debugExport 1" 40
             DATA=$(xcrun simctl get_app_container "$DEV" com.koshin.walkshake data)
             cp "$DATA/Documents/export.jpg" "shots/${NAME}-export.jpg" || true
             cp "$DATA/Documents/export.txt" "shots/${NAME}-export.txt" || true

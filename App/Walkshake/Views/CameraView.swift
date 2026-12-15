@@ -109,11 +109,21 @@ struct CameraView: View {
                 editScreen
             }
         }
+        // 画面全体の大きさ（キーボードが出ても縮めない）
         .background(GeometryReader { g in
             Color.clear
-                .onAppear { screen = g.size; insets = g.safeAreaInsets }
-                .onChange(of: g.size) { _, v in screen = v; if g.safeAreaInsets.bottom < 80 { insets = g.safeAreaInsets } }
+                .onAppear { screen = CGSize(width: g.size.width, height: max(screen.height, g.size.height)) }
+                .onChange(of: g.size) { _, v in if v.height >= screen.height - 1 || v.width != screen.width { screen = v } }
         }.ignoresSafeArea())
+        // 上下の安全領域（キーボードの分は含めない）
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { insets = g.safeAreaInsets }
+                .onChange(of: g.safeAreaInsets) { _, v in
+                    insets.top = v.top
+                    if v.bottom < 80 { insets.bottom = v.bottom }
+                }
+        })
         .foregroundColor(.white)
         .preferredColorScheme(.dark)
         .onAppear {
