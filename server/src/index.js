@@ -392,7 +392,7 @@ async function activity(env, me, postId) {
 async function notices(env, me) {
   const rel = await relation(env, me);
   const [ns, mine] = await env.DB.batch([
-    env.DB.prepare(`SELECT n.*,p.name,g.title AS eventTitle
+    env.DB.prepare(`SELECT n.*,p.name,p.iconv,g.title AS eventTitle
       FROM notices n JOIN profiles p ON p.uid=n.other
       LEFT JOIN gatherings g ON n.kind IN ('event_news','event_cancel') AND g.id=n.post AND g.owner=n.other
       WHERE n.uid=?1 AND n.other!=?1
@@ -421,7 +421,9 @@ async function notices(env, me) {
     return true;
   }).slice(0,60).map((n) => {
     const known = rel.friends.has(n.other) || iLiked.has(n.other) || ["follow", "friend_req", "friend_ok", "comment", "often"].includes(n.kind);
-    return { id: n.id, kind: n.kind, other: n.other, name: n.eventTitle ?? (known ? n.name : null), post: n.post, text: n.text, t: n.t };
+    return { id: n.id, kind: n.kind, other: known || n.eventTitle ? n.other : null,
+      name: n.eventTitle ?? (known ? n.name : null), iconv: known && !n.eventTitle ? n.iconv : null,
+      post: n.post, text: n.text, t: n.t };
   });
 }
 

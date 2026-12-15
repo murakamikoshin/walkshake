@@ -422,3 +422,25 @@ test("重複・撤回・非表示の通知を省き、初回と再会を日単�
   await update(true);await call(uid,"block",{other:pal});
   assert.equal((await list())[0],undefined);
 });
+
+test("匿名のいいねはIDとアイコンも隠す。申請の取り消しと承認を一覧に反映", async t => {
+  const {db,call,at,meet,add}=album(t);
+  at("2026-12-15T15:00:00");
+  meet("2026-12-15");
+  const {id:post}=await add();
+  db.prepare("UPDATE profiles SET iconv=7 WHERE uid=?").run(guest);
+  await call(guest,"like",{post,on:true});
+  const list=async ()=>(await call(uid,"notices"))[0];
+  const n=await list();
+  assert.equal(n.kind,"like");
+  assert.deepEqual([n.other,n.name,n.iconv],[null,null,null]);
+  db.prepare("INSERT INTO friends VALUES (?,?,'pending',0)").run(guest,uid);
+  db.prepare("INSERT INTO notices (id,uid,kind,other,t) VALUES ('req',?,'friend_req',?,?)").run(uid,guest,Date.now()/1000+1);
+  assert.equal((await list()).kind,"friend_req");
+  assert.equal((await list()).iconv,7);
+  db.prepare("DELETE FROM friends WHERE a=? AND b=?").run(guest,uid);
+  assert.equal((await list()).kind,"like");
+  db.prepare("INSERT INTO friends VALUES (?,?,'ok',0)").run(guest,uid);
+  assert.equal((await list()).kind,"like");
+  assert.equal((await list()).iconv,7);
+});

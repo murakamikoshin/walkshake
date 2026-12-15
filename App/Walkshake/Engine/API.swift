@@ -201,7 +201,8 @@ struct MeData: Codable {
 
 struct Notice: Codable, Identifiable, Equatable {
     let id: String
-    let kind: String          // like / react / comment / friend_req / friend_ok / often
+    let kind: String          // 写真・友達・フォロー・再会・イベント
+    var iconv: Int? = nil
     let other: String?
     let name: String?
     let post: String?

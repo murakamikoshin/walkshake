@@ -273,7 +273,7 @@ struct PermissionPage: View {
                 next(CBManager.authorization == .allowedAlways)
             }
         case .notifications:
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { ok, _ in
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { ok, _ in
                 DispatchQueue.main.async { next(ok) }
             }
         }

@@ -112,6 +112,7 @@ struct FoundFace: View {
 struct NoticesView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
+    @Environment(\.scenePhase) private var phase
     @State private var blocking: Notice?
 
     var body: some View {
@@ -128,7 +129,13 @@ struct NoticesView: View {
             }
         }
         .refreshable { await app.refreshAll() }
+        .overlay(alignment:.topTrailing) {
+            Button("設定") { nav.push(.alerts) }.font(.subheadline)
+                .frame(minWidth:54,minHeight:52).padding(.trailing,9)
+                .accessibilityLabel("通知設定")
+        }
         .onAppear { markRead() }
+        .onChange(of: phase) { _,_ in markRead() }
         .onChange(of: app.notices) { _,_ in markRead() }
         .sheet(item: $blocking) { n in
             SheetBox(title: "ブロックしますか？") {
@@ -140,6 +147,7 @@ struct NoticesView: View {
     }
 
     private func markRead() {
+        guard phase == .active, nav.path.last == .notices else { return }
         if let latest = app.notices.map(\.t).max() {
             app.noticesSeenAt = max(app.noticesSeenAt,latest)
         }
@@ -167,29 +175,29 @@ struct NoticesView: View {
                 .font(.subheadline).padding(14)
         case "follow","friend_ok":
             Button { nav.push(n.kind == "follow" ? .connections(0) : .friends) } label: {
-                PersonRow(uid:n.other ?? "",name:name,sub:sub(n)) { Icon(name:"right",size:16) }
+                PersonRow(uid:n.other ?? "",name:name,iconv:n.iconv ?? 0,sub:sub(n)) { Icon(name:"right",size:16) }
             }.buttonStyle(PressStyle())
         case "friend_req":
-            PersonRow(uid: n.other ?? "", name: name, sub: "友達申請が届きました") {
+            PersonRow(uid: n.other ?? "", name: name, iconv: n.iconv ?? 0, sub: "友達申請が届きました") {
                 Button("見る") { nav.push(.friends) }.font(.system(size: 14, weight: .semibold)).frame(minWidth: 44, minHeight: 44)
             }
         case "often":
-            PersonRow(uid: n.other ?? "", name: name, sub: "よくすれ違います") {
+            PersonRow(uid: n.other ?? "", name: name, iconv: n.iconv ?? 0, sub: "よくすれ違います") {
                 IconButton(name: "dots", label: "メニュー") { blocking = n }
             }
         case "comment", "like", "react":
             Button { if let p = n.post { nav.push(.activity(p)) } } label: {
-                PersonRow(uid: n.other ?? "", name: name, sub: sub(n)) { Icon(name: "right", size: 16).frame(width: 44, height: 44) }
+                PersonRow(uid: n.other ?? "", name: name, iconv: n.iconv ?? 0, sub: sub(n)) { Icon(name: "right", size: 16).frame(width: 44, height: 44) }
             }
             .buttonStyle(PressStyle())
         default:
-            PersonRow(uid: n.other ?? "", name: name, sub: sub(n)) { EmptyView() }
+            PersonRow(uid: n.other ?? "", name: name, iconv: n.iconv ?? 0, sub: sub(n)) { EmptyView() }
         }
     }
 
     private func sub(_ n: Notice) -> String {
         switch n.kind {
-        case "like": return n.name != nil ? "お互いにいいねしました" : "あなたの写真にいいねしました"
+        case "like": return "あなたの写真にいいねしました"
         case "react": return "\(n.text ?? "")でリアクションしました"
         case "comment": return "あなたの写真にコメントしました"
         case "follow": return "フォローされました"
