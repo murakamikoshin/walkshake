@@ -94,6 +94,7 @@ struct CameraView: View {
     @State private var editingLooks = false
     @State private var shown: UIImage?
     @State private var friendsOnly = false
+    @State private var extended = false
     @State private var person = false
     @State private var hasText = false
     @State private var checking = false
@@ -205,7 +206,7 @@ struct CameraView: View {
     /// .scope：公開範囲（みんな／友達だけ）
     private var scopeButton: some View {
         Button {
-            friendsOnly.toggle()
+            friendsOnly.toggle(); extended = false
         } label: {
             HStack(spacing: 0) {
                 Icon(name: friendsOnly ? "group" : "eye", size: 18)
@@ -308,6 +309,10 @@ struct CameraView: View {
     private var confirmSheet: some View {
         SheetBox(title: existing.isEmpty ? "今日の記録を始めますか？" : "今日の記録に追加しますか？") {
             Hint(friendsOnly ? "この写真は友達だけに届きます。" : "今日すれ違った人と友達が、日本時間の今日の24時まで見られます。")
+            if !friendsOnly {
+                Toggle("フォロワーにも公開",isOn:$extended).tint(Theme.acc).disabled(posting)
+                if extended { Hint("今日すれ違っていないフォロワーにも、この写真を公開します。") }
+            }
             if hasText { Hint("名札や住所などの文字が写っていないか確認してください。") }
             Btn(posting ? "投稿中…" : (existing.isEmpty ? "投稿する" : "追加する")) {
                 Task { await post() }
@@ -346,6 +351,7 @@ struct CameraView: View {
     // MARK: - 動き
 
     private func retake() {
+        extended = false
         withAnimation(.easeOut(duration: 0.2)) { raw = nil; shown = nil; checking = false; shotID = UUID(); edit = PhotoEdit(); person = false; hasText = false; poll = nil }
     }
 
@@ -391,7 +397,7 @@ struct CameraView: View {
         posting = true
         let adding = !existing.isEmpty
         let e = await app.upload(image: img, shotID: shotID, day: targetDay,
-                                 scope: friendsOnly ? "friends" : "all", person: person, poll: poll)
+                                 scope: friendsOnly ? "friends" : (extended ? "extended" : "all"), person: person, poll: poll)
         posting = false
         confirm = false
         if let e {

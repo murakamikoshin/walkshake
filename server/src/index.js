@@ -1,3 +1,4 @@
+import { community } from './community.js';
 // Walkshake のサーバー（Cloudflare Worker + D1）
 //
 // すれ違いの判定は3つ：
@@ -195,7 +196,8 @@ async function canReadPhoto(env, viewer, photo, now) {
   const reported = await env.DB.prepare("SELECT 1 FROM reports WHERE uid = ?1 AND post = ?2").bind(viewer, photo.id).first();
   if (reported) return false;
   if (rel.friends.has(photo.uid)) return true;
-  if (photo.scope !== "all") return false;
+  if (photo.scope === "extended" && await env.DB.prepare("SELECT 1 FROM follows WHERE src=?1 AND dst=?2").bind(viewer,photo.uid).first()) return true;
+  if (photo.scope !== "all" && photo.scope !== "extended") return false;
   // 旧版の今日の1枚は「人が写っていたら友達だけ」で投稿されたので、その範囲を変えない
   if (photo.kind === "today" && photo.person) return false;
   return !!(await env.DB.prepare("SELECT 1 FROM enc WHERE a = ?1 AND b = ?2 AND day = ?3 AND first <= ?4")
@@ -234,7 +236,8 @@ async function home(env, me, nodelay, albums) {
     if (e.last >= now - DAY) p.last = Math.max(p.last, e.last);
     ppl.set(e.b, p);
   }
-  const uids = [...new Set([...ppl.keys(), ...rel.friends])].filter((u) => !rel.blocked.has(u));
+  const following = new Set(albums ? (await env.DB.prepare("SELECT dst FROM follows WHERE src=?1").bind(me).all()).results.map(r=>r.dst) : []);
+  const uids = [...new Set([...ppl.keys(), ...rel.friends,...following])].filter((u) => !rel.blocked.has(u));
   if (!uids.length) return { people: [], feed: [], now };
   // すれ違いの多い日も、人数に比例してSQLのバインド数が増えないようにする。
   const candidates = JSON.stringify(uids);
@@ -265,7 +268,7 @@ async function home(env, me, nodelay, albums) {
     const { results } = await env.DB.prepare(`SELECT post, choice, count(*) AS n FROM votes WHERE post IN (${ids.map((_, i) => `?${i + 1}`).join(",")}) GROUP BY post, choice`).bind(...ids).all();
     for (const r of results) { const v = pollRes.get(r.post) || [0, 0]; v[r.choice] = r.n; pollRes.set(r.post, v); }
   }
-  const canSee = (p, friend) => !rep.has(p.id) && (friend || (p.scope === "all" && !(p.kind === "today" && p.person)));
+  const canSee = (p, friend) => !rep.has(p.id) && (friend || p.scope === "extended" || (p.scope === "all" && !(p.kind === "today" && p.person)));
   const decorate = (p, friend) => {
     const pr = prof.get(p.uid) || {};
     const v = pollRes.get(p.id);
@@ -292,7 +295,7 @@ async function home(env, me, nodelay, albums) {
   for (const p of todayPosts.results) {
     if (rel.muted.has(p.uid)) continue;
     const friend = rel.friends.has(p.uid);
-    if (!friend && !ppl.get(p.uid)?.today) continue;
+    if (!friend && !ppl.get(p.uid)?.today && !(p.scope === "extended" && following.has(p.uid))) continue;
     if (!canSee(p, friend)) continue;
     const score = (friend ? 100 : 0) + Math.min(50, (inter.get(p.uid) || 0) * 10) + Math.min(40, (tm.get(p.uid) || 0) * 8) - (now - p.created) / 3600;
     const record = records.get(p.uid) || { photos: [], friend };
@@ -324,7 +327,7 @@ async function me(env, prof, albums) {
   const morning = dayOf(now + DAY - (9 * 3600 + 30 * 60));
   const anniversary = String(Number(morning.slice(0, 4)) - 1) + morning.slice(4);
   const [tot, todayN, prefs, cal, stories, fr, likes, todayPost, memories, reminder] = await env.DB.batch([
-    env.DB.prepare(`SELECT count(DISTINCT b) AS n, count(*) AS rows FROM enc WHERE a = ?1`).bind(uid),
+    env.DB.prepare(`SELECT count(DISTINCT b) AS n, count(*) AS rows, (SELECT count(DISTINCT p.country) FROM profiles p JOIN enc e ON e.b=p.uid WHERE e.a=?1 AND p.country != '') AS countries FROM enc WHERE a = ?1`).bind(uid),
     env.DB.prepare(`SELECT count(DISTINCT b) AS n FROM enc WHERE a = ?1 AND day = ?2`).bind(uid, today),
     env.DB.prepare(`SELECT p.pref AS pref, count(DISTINCT e.b) AS n FROM enc e JOIN profiles p ON p.uid = e.b WHERE e.a = ?1 AND p.pref != '' GROUP BY p.pref ORDER BY n DESC`).bind(uid),
     env.DB.prepare(`SELECT id, day, created, scope FROM posts WHERE uid = ?1 AND kind IN (${kinds}) AND deleted = 0 AND hidden = 0 AND day >= ?2 ORDER BY day, created, rowid`).bind(uid, dayOf(now - 30 * DAY)),
@@ -345,7 +348,7 @@ async function me(env, prof, albums) {
   return {
     profile: { uid, name: prof.name, handle: prof.handle, pref: prof.pref, country: prof.country, birthyear: prof.birthyear, searchable: !!prof.searchable, iconv: prof.iconv },
     total: tot.results[0]?.n || 0, today: todayN.results[0]?.n || 0, prefs: prefs.results,
-    countries: 1, likesToday: likes.results[0]?.n || 0,
+    countries: tot.results[0]?.countries || 0, likesToday: likes.results[0]?.n || 0,
     memories: albums ? groupDays(memories.results) : memories.results.map(({ id, day }) => ({ id, day })),
     calendar: albums ? groupDays(cal.results) : cal.results.map(({ id, day }) => ({ id, day })), stories: stories.results.map((s) => ({ id: s.id, created: s.created, poll: s.poll_a ? { a: s.poll_a, b: s.poll_b } : null })),
     todayPost: todayPost.results[0] || null, friends, requests, sent, now,
@@ -389,7 +392,7 @@ async function notices(env, me) {
   ]);
   const iLiked = new Set(mine.results.map((r) => r.owner));
   return ns.results.filter((n) => !rel.blocked.has(n.other)).map((n) => {
-    const known = rel.friends.has(n.other) || iLiked.has(n.other) || ["friend_req", "friend_ok", "comment", "often"].includes(n.kind);
+    const known = rel.friends.has(n.other) || iLiked.has(n.other) || ["follow", "friend_req", "friend_ok", "comment", "often"].includes(n.kind);
     return { id: n.id, kind: n.kind, other: n.other, name: known ? n.name : null, post: n.post, text: n.text, t: n.t };
   });
 }
@@ -472,7 +475,7 @@ export default {
           // ID検索は「IDで検索できる」をオンにした人だけ。QR・招待リンクからは設定に関係なく引ける
           const h = String(q.get("handle") || "").toLowerCase().replace(/^@/, "");
           const p = await env.DB.prepare(`SELECT uid, name, handle, iconv, searchable, birthyear FROM profiles WHERE handle = ?1`).bind(h).first();
-          if (!p || p.uid === prof.uid || (q.get("via") !== "link" && !p.searchable)) return json({ found: false });
+          if (!p || p.uid === prof.uid || (q.get("via") !== "link" && !p.searchable && !(await env.DB.prepare("SELECT 1 FROM official_accounts WHERE uid=?1").bind(p.uid).first()))) return json({ found: false });
           const rel = await relation(env, prof.uid);
           if (rel.blocked.has(p.uid)) return json({ found: false });
           return json({ found: true, uid: p.uid, name: p.name, handle: p.handle, iconv: p.iconv, friend: rel.friends.has(p.uid), sent: rel.sent.has(p.uid), got: rel.got.has(p.uid) });
@@ -589,6 +592,8 @@ export default {
       const prof = await auth(env, uid, body.key);
       if (!prof) return bad("auth", 401);
 
+      if (path === "/v1/community") return await community(env,prof,body,now,{json,bad,notice,sha,ngBad,rid,relation,dayOf,isMinor});
+
       if (["/v1/like", "/v1/react", "/v1/comment", "/v1/vote"].includes(path)) {
         const photo = await env.DB.prepare("SELECT id, kind, uid, day, scope, person, hidden, deleted FROM posts WHERE id = ?1").bind(String(body.post)).first();
         if (!photo || photo.deleted || photo.hidden || (photo.kind !== "story" && !(await canReadPhoto(env, uid, photo, now)))) return bad("post", 404);
@@ -633,7 +638,7 @@ export default {
           const kind = album ? "album" : body.kind === "story" ? "story" : "today";
           if (album && !/^[a-f0-9-]{36}$/i.test(body.shotID || "")) return bad("shotID");
           // 人物の検出結果は公開範囲に影響しない。アルバムには写真ごとに選んだ範囲を保存する。
-          if (album && !["all", "friends"].includes(body.scope)) return bad("scope");
+          if (album && !["all", "friends","extended"].includes(body.scope)) return bad("scope");
           const img = String(body.img || "");
           if (img.length < 100 || img.length > 1500000) return bad("img");
           const day = dayOf(now);
@@ -655,7 +660,7 @@ export default {
             return old ? json({ ok: true, id, day: old.day }) : bad("day_changed", 409);
           }
           await env.DB.prepare(`INSERT INTO posts (id, uid, kind, day, created, scope, person, img, poll_a, poll_b) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(id) DO NOTHING`)
-            .bind(id, uid, kind, day, now, body.scope === "friends" ? "friends" : "all", body.person ? 1 : 0, img, pa, pb).run();
+            .bind(id, uid, kind, day, now, album ? body.scope : body.scope === "friends" ? "friends" : "all", body.person ? 1 : 0, img, pa, pb).run();
           return json({ ok: true, id, day });
         }
         case "/v1/post/delete": {
@@ -738,6 +743,7 @@ export default {
           if (!okUid(body.other)) return bad("other");
           if (body.on === false) { await env.DB.prepare(`DELETE FROM blocks WHERE uid = ?1 AND other = ?2`).bind(uid, body.other).run(); return json({ ok: true }); }
           await env.DB.batch([
+            env.DB.prepare("DELETE FROM follows WHERE (src=?1 AND dst=?2) OR (src=?2 AND dst=?1)").bind(uid,body.other),
             env.DB.prepare(`INSERT OR IGNORE INTO blocks (uid, other) VALUES (?1, ?2)`).bind(uid, body.other),
             env.DB.prepare(`DELETE FROM friends WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)`).bind(uid, body.other),
           ]);
@@ -755,6 +761,7 @@ export default {
           const evidence = JSON.stringify({ reason: String(body.reason || "").slice(0, 200), profile: op.results[0] || null, post: ps.results[0] || null, encounters: en.results });
           await env.DB.batch([
             env.DB.prepare(`INSERT INTO reports (id, uid, other, post, evidence, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`).bind(rid(), uid, body.other, post, evidence, now),
+            env.DB.prepare("DELETE FROM follows WHERE (src=?1 AND dst=?2) OR (src=?2 AND dst=?1)").bind(uid,body.other),
             env.DB.prepare(`INSERT OR IGNORE INTO blocks (uid, other) VALUES (?1, ?2)`).bind(uid, body.other),
           ]);
           if (post) {
@@ -773,6 +780,7 @@ export default {
   async scheduled(_ev, env) {
     const now = Math.floor(Date.now() / 1000);
     await env.DB.batch([
+      env.DB.prepare("DELETE FROM area_pulses WHERE slot < ?1").bind(Math.floor(now/1800)-6),
       env.DB.prepare(`DELETE FROM cells WHERE t < ?1`).bind(now - DAY),
       env.DB.prepare(`DELETE FROM tokens WHERE at < ?1`).bind(now - 2 * DAY),
       env.DB.prepare(`DELETE FROM notices WHERE t < ?1`).bind(now - 30 * DAY),

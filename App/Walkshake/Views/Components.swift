@@ -4,11 +4,12 @@ import UIKit
 // MARK: - 画面の行き先（NavigationStack）
 
 enum Route: Hashable {
+    case connections(Int), event(String), host, joinEvent, encountersList
     case notices, near, friends, search, qr, scan, settings, permission, link, edit, places, share, ad
     case activity(String), record(String), personRecord(String)
 }
 
-enum MainTab { case home, encounters, friends, me }
+enum MainTab { case home, map, encounters, friends, me }
 
 /// 画面の切り替えをまとめる（押して進む画面・カメラ・写真）
 @MainActor

@@ -171,6 +171,7 @@ struct NoticesView: View {
         case "like": return n.name != nil ? "お互いにいいねしました" : "あなたの写真にいいねしました"
         case "react": return "\(n.text ?? "")でリアクションしました"
         case "comment": return "あなたの写真にコメントしました"
+        case "follow": return "フォローされました"
         case "friend_ok": return "友達になりました"
         default: return "お知らせ"
         }

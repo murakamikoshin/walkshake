@@ -241,3 +241,110 @@ test("人物の有無によらず選んだ公開範囲を一覧・画像・反�
   assert.equal((await photo(pal, limited.id)).status, 404);
   assert.deepEqual((await call(uid, "me")).memories[0].photos.map(p => p.scope), ["all", "friends", "all"]);
 });
+
+test('フォロワーは明示した写真だけ。相互で友達、ブロックで双方解除',async t=>{
+ const {at,meet,call,add,photo}=album(t);
+ at('2026-12-14T12:00:00');meet('2026-12-14');
+ at('2026-12-15T10:00:00');
+ const follow=(x,y)=>call(x,'community',{op:'follow',other:y,on:true});
+ assert.equal((await follow(guest,uid)).status,200);
+ const ordinary=await add(), shared=await add({scope:'extended'}),limited=await add({scope:'friends'});
+ assert.deepEqual((await call(guest,'home')).feed.map(p=>p.id),[shared.id]);
+ assert.equal((await photo(guest,ordinary.id)).status,404);
+ assert.equal((await photo(guest,shared.id)).status,200);
+ assert.equal((await photo(guest,limited.id)).status,404);
+ assert.equal((await follow(uid,guest)).status,200);
+ assert.equal((await photo(guest,limited.id)).status,200);
+ await call(uid,'block',{other:guest,on:true});
+ assert.equal((await photo(guest,shared.id)).status,404);
+ assert.deepEqual((await call(guest,'community',{op:'network'})).users,[]);
+});
+test('推しは双方の許可、公式は運営登録、未成年の友達制限も維持',async t=>{
+ const {db,at,meet,call}=album(t);
+ at('2026-12-15T12:00:00');meet('2026-12-15');
+ db.prepare('INSERT INTO official_accounts VALUES (?)').run(pal);
+ for(const x of [uid,guest])await call(x,'community',{op:'follow',on:true,other:pal});
+ await call(guest,'community',{op:'fandom',on:true});
+ const shared=async()=> (await call(guest,'community',{op:'network'})).shared;
+ assert.deepEqual(await shared(),[]);
+ await call(uid,'community',{op:'fandom',on:true});
+ assert.equal((await shared())[0].uid,uid);
+ db.prepare('UPDATE profiles SET birthyear=2009 WHERE uid=?').run(guest);
+ assert.equal((await call(guest,'community',{op:'follow',on:true,other:uid})).error,'age');
+});
+test('街の集計は任意。重複・10人未満・15分未満・解除後を非表示',async t=>{
+ const {db,at,call}=album(t);
+ at('2026-12-15T12:02:00');
+ const pulse={op:'pulse',x:11000,y:3500};
+ await call(uid,'community',pulse);
+ assert.equal(db.prepare('SELECT count(*) n FROM area_pulses').get().n,0);
+ for(let i=0;i<9;i++){
+ const id=crypto.randomUUID();
+ db.prepare("INSERT INTO profiles (uid,key,name,created) VALUES (?,?,?,0)").run(id,key,'test');
+ await call(id,'community',{op:'heat',on:true});await call(id,'community',pulse);await call(id,'community',pulse)
+ }
+ const city=async()=>await call(uid,'community',{op:'city'});
+ at('2026-12-15T12:45:00');assert.deepEqual((await city()).zones,[]);
+ at('2026-12-15T12:27:00');
+ await call(uid,'community',{op:'heat',on:true});await call(uid,'community',pulse);
+ at('2026-12-15T12:44:59');assert.deepEqual((await city()).zones,[]);
+ at('2026-12-15T12:45:00');assert.deepEqual((await city()).zones,[{x:11000,y:3500,age:0,level:1,rising:0}]);
+ await call(uid,'community',{op:'heat',on:false});assert.deepEqual((await city()).zones,[])
+});
+test('招待限定・参加枠・投票・終了後のアルバム・無効な購入',async t=>{
+ const {db,at,call}=album(t);at('2026-12-15T12:00:00');
+ const api=(x,op,extra={})=>call(x,'community',{op,...extra});
+ const body={title:'散歩',venue:'公園',start:Date.now()/1000,end:Date.now()/1000+3600,question:'好きなのは',a:'朝',b:'夕方'};
+ const r=await api(uid,'host',body);assert.equal(r.status,200,JSON.stringify(r));
+ const event=r.id;
+ assert.equal((await api(uid,'host',body)).error,'trial_used');
+ assert.equal((await api(uid,'host',{...body,transaction:'123'})).error,'purchase');
+ assert.deepEqual((await api(guest,'city')).events,[]);
+ const e=(await api(uid,'city')).events[0];assert.equal(e.capacity,30);
+ assert.equal((await api(guest,'join',{event})).status,400);
+ assert.equal((await api(guest,'join',{code:e.code})).status,200);
+ assert.equal((await api(guest,'city')).events[0].code,null);
+ db.prepare('UPDATE gatherings SET capacity=2').run();
+ assert.equal((await api(pal,'join',{code:e.code})).error,'full');
+ assert.equal((await api(guest,'vote',{event,vote:0})).status,200);
+ assert.equal((await api(guest,'vote',{event,vote:1})).status,200);
+ assert.equal((await api(uid,'city')).events[0].votesA,0);
+ assert.equal((await api(guest,'photo',{event,img:'/9j/AAAA'})).status,200);
+ at('2026-12-15T13:00:00');assert.equal((await api(guest,'vote',{event,vote:1})).error,'ended');
+ assert.equal((await api(uid,'gallery',{event})).rows.length,1);
+ assert.equal((await api(pal,'gallery',{event})).status,400);
+ await api(guest,'leave',{event});assert.deepEqual((await api(uid,'gallery',{event})).rows,[]);
+});
+
+test('公開イベントの招待コードは主催者のみ、第三者の投稿・操作を拒否',async t=>{
+ const {at,call}=album(t);at('2026-12-15T14:00:00');
+ const api=(x,op,extra={})=>call(x,'community',{op,...extra});
+ const {id:event}=await api(uid,'host',{title:'街歩き',venue:'広場',listed:true,lat:35,lon:139,start:Date.now()/1000,end:Date.now()/1000+3600});
+ const [visible]=(await api(guest,'city')).events;
+ assert.equal(visible.lat,35);assert.equal(visible.code,null);assert.equal(visible.joined,0);
+ assert.equal((await api(guest,'gallery',{event})).status,400);
+ await api(guest,'join',{event});
+ assert.equal((await api(guest,'cancel',{event})).status,400);
+ assert.equal((await api(guest,'announce',{event,message:'a'})).status,400);
+ await api(guest,'flag',{event});assert.deepEqual((await api(guest,'city')).events,[]);
+ await api(uid,'cancel',{event});assert.deepEqual((await api(pal,'city')).events,[]);
+});
+
+test('課金枠はApple応答・購入者・商品で照合、リトライで二重発行しない',async t=>{
+ const {db,DB,now}=fixture(t);
+ now.mock.mockImplementation(()=>Date.parse("2026-12-15T14:00:00+09:00"));
+ const {privateKey}=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+ const env={DB,APPLE_IAP_KID:'sample',APPLE_IAP_ISSUER:'sample',APPLE_IAP_KEY:Buffer.from(await crypto.subtle.exportKey('pkcs8',privateKey)).toString('base64')};
+ const tx={transactionId:'1234',bundleId:'com.koshin.walkshake',environment:'Production',appAccountToken:guest,type:'Consumable',quantity:1,productId:'com.koshin.walkshake.event.light'};
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+  assert.equal(url,'https://api.storekit.apple.com/inApps/v1/transactions/1234');assert.match(opts.headers.Authorization,/^Bearer /);
+  return Response.json({signedTransactionInfo:'header.'+Buffer.from(JSON.stringify(tx)).toString('base64url')+'.mock'})
+ });
+ const host=async()=>await (await worker.fetch(new Request('https://local.test/v1/community',{method:'POST',body:JSON.stringify({uid,key,op:'host',title:'ライブ',venue:'広場',start:Date.now()/1000,end:Date.now()/1000+3600,transaction:'1234'})}),env)).json();
+ assert.equal((await host()).error,'purchase');
+ tx.appAccountToken=uid;tx.environment='Sandbox';assert.equal((await host()).error,'purchase');
+ tx.environment='Production';tx.revocationDate=1;assert.equal((await host()).error,'purchase');
+ delete tx.revocationDate;
+ const first=await host();assert.ok(first.id,JSON.stringify(first));assert.equal((await host()).id,first.id);
+ assert.deepEqual(db.prepare("SELECT capacity FROM gatherings").all().map(x=>x.capacity),[100])
+});

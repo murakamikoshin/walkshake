@@ -50,7 +50,7 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [com.koshin.walkshake.sync]
         NSCameraUsageDescription: 投稿とストーリーを撮るのと、友達のQRコードを読むのに使います。
         NSMotionUsageDescription: 電車や車で移動している間はすれ違いを記録しないために使います。
-        NSPhotoLibraryUsageDescription: アイコンにする写真を選ぶのに使います。
+        NSPhotoLibraryUsageDescription: アイコンやイベントに共有する写真を選ぶために使います。
         GOOGLE_CLIENT_ID: ""
         CFBundleURLTypes:
           - CFBundleURLName: com.koshin.walkshake

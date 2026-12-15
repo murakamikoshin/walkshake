@@ -97,7 +97,14 @@ struct FriendsView: View {
     @State private var confirm: FriendAsk?
 
     var body: some View {
-        PageScreen(title: "友達", tabRoot: tabRoot) {
+        PageScreen(title: tabRoot ? "つながり" : "友達", tabRoot: tabRoot) {
+            if tabRoot {
+                Block {
+                    ItemRow(icon: "near", title: "今日すれ違った人　"+String(app.home?.people.count ?? 0)) { nav.push(.encountersList) }
+                    ItemRow(icon: "group", title: "フォロワー・フォロー中・公式") { nav.push(.connections(0)) }
+                }
+                BlockTitle("友達")
+            }
             Block {
                 ItemRow(icon: "search", title: "IDで探す") { nav.push(.search) }
                 ItemRow(icon: "qr", title: "自分のQR") { nav.push(.qr) }
@@ -227,6 +234,7 @@ struct SearchView: View {
                 Button("検索") { search(query, link: false) }.font(.system(size: 15, weight: .semibold)).frame(minWidth: 44, minHeight: 44)
             }
             if let f = found, f.found, let uid = f.uid {
+                if app.network.users.contains(where: { $0.uid == uid && $0.official == 1 }) { HStack { Label("公式",systemImage:"checkmark.seal.fill"); Spacer(); FollowButton(uid:uid) } }
                 Block {
                     PersonRow(uid: uid, name: f.name ?? "", iconv: f.iconv ?? 0, sub: "@" + (f.handle ?? "")) {
                         Button(f.friend == true ? "友達" : (f.sent == true ? "申請中" : "確認")) {

@@ -11,7 +11,7 @@ struct JournalView: View {
             HStack {
                 Text(journal.dateLabel).font(.headline)
                 Spacer(minLength: 4)
-                Button { nav.select(.encounters) } label: {
+                Button { nav.push(.encountersList) } label: {
                     HStack(spacing: 5) {
                         Text("すれ違い 0人").font(.footnote.weight(.medium))
                         Icon(name: "right", size: 15)
@@ -22,6 +22,7 @@ struct JournalView: View {
                 .accessibilityLabel("今日のすれ違いは0人。一覧を見る")
             }
             .padding(.bottom, 6)
+            CityPeek().padding(.bottom,14)
             if let post = journal.post {
                 JournalPhoto(id: post.id, day: app.recordDay, label: "今日の記録", corner: 24)
                     .overlay(alignment: .bottom) {

@@ -14,9 +14,9 @@ struct MeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 14) {
                         Avatar(uid: app.uid, name: app.name, iconv: m?.profile.iconv ?? 0, size: 78)
-                        stat(m?.total ?? 0, "すれ違い")
-                        stat(m?.prefs.count ?? 0, "都道府県")
-                        stat(m?.countries ?? 1, "国・地域")
+                        stat(m?.total ?? 0, "すれ違い", .encountersList)
+                        stat(app.network.followers.count, "フォロワー", .connections(0))
+                        stat(app.network.following.count, "フォロー中", .connections(1))
                     }
                     .padding(.top, 13)
                     VStack(alignment: .leading, spacing: 2) {
@@ -25,6 +25,15 @@ struct MeView: View {
                     }
                     .padding(.top, 13).padding(.bottom, 9)
                     milestone(m?.total ?? 0)
+                    Button { nav.push(.places) } label: {
+                        HStack {
+                            Label("すれ違い図鑑",systemImage:"globe.asia.australia")
+                            Spacer()
+                            Text("\(m?.prefs.count ?? 0) 都道府県  ·  \(m?.countries ?? 0) 国・地域")
+                            Image(systemName:"chevron.right")
+                        }.font(.footnote).frame(minHeight:44)
+                    }
+                    EventBadges().task { await app.loadCity(); await app.loadNetwork() }
                     HStack(spacing: 8) {
                         smallButton("プロフィールを編集") { nav.push(.edit) }.frame(maxWidth: .infinity)
                         smallButton("友達 \(m?.friends.count ?? 0)") { nav.select(.friends) }.frame(width: 84)
@@ -54,8 +63,8 @@ struct MeView: View {
         .refreshable { await app.refreshAll() }
     }
 
-    private func stat(_ n: Int, _ label: String) -> some View {
-        Button { nav.push(.places) } label: {
+    private func stat(_ n: Int, _ label: String, _ route: Route) -> some View {
+        Button { nav.push(route) } label: {
             VStack(spacing: 0) {
                 Text(n.formatted()).font(.system(size: 19, weight: .bold)).kerning(-0.6)
                 Text(label).font(.system(size: 12, weight: .medium))
@@ -209,12 +218,12 @@ struct ZukanView: View {
 
     var body: some View {
         let counts = Dictionary((app.me?.prefs ?? []).map { ($0.pref, $0.n) }, uniquingKeysWith: +)
-        PageScreen(title: "都道府県の図鑑") {
+        PageScreen(title: "すれ違い図鑑") {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text("\(counts.count) ").font(.system(size: 74, weight: .bold)).kerning(-4.4)
                 Text("/ 47").font(.system(size: 25, weight: .medium)).foregroundColor(Theme.quiet)
             }
-            Hint("すれ違った相手の登録地域")
+            Hint("すれ違った相手の登録地域 · \(app.me?.countries ?? 0) 国・地域")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
                 ForEach(prefectures, id: \.self) { p in
                     let on = (counts[p] ?? 0) > 0

@@ -76,6 +76,25 @@ final class AppModel: ObservableObject {
 
     // サーバーのデータ
     @Published var home: HomeData?
+    @Published var network = NetworkSnapshot()
+    @Published var city: CitySnapshot?
+    @Published var cityError = false
+    private var cityRevision = 0
+    private var networkRevision = 0
+
+    func loadNetwork() async {
+        networkRevision += 1
+        let revision = networkRevision, account = uid
+        if let data = try? await Community.load("network",NetworkSnapshot.self), uid == account, revision == networkRevision { network = data }
+    }
+    func loadCity() async {
+        cityRevision += 1
+        let revision = cityRevision, account = uid
+        let data = try? await Community.load("city",CitySnapshot.self)
+        guard uid == account, revision == cityRevision else { return }
+        cityError = data == nil
+        if let data { city = data }
+    }
     @Published var me: MeData?
     @Published var notices: [Notice] = []
     @Published var encounters: [Encounter] = []
@@ -203,7 +222,7 @@ final class AppModel: ObservableObject {
     private func adopt(_ r: [String: Any]) async -> EmailResult? {
         guard r["existing"] as? Bool == true, let u = r["uid"] as? String, let k = r["key"] as? String else { return nil }
         stopEngines()
-        uid = u; key = k
+        network = NetworkSnapshot(); city = nil; uid = u; key = k
         name = r["name"] as? String ?? ""
         if let h = r["handle"] as? String { ud.set(h, forKey: "handle") }
         token = ""
@@ -336,6 +355,10 @@ final class AppModel: ObservableObject {
         }
         Log.add("マス目を送信 \(cell.prefix(5))**")
         Task {
+            if network.heat && recording && abs(at.timeIntervalSinceNow) < 300 {
+                let x = Int(floor(coord.longitude*80)), y = Int(floor(coord.latitude*100))
+                Task { _ = try? await Community.request("pulse", ["x":x,"y":y]) }
+            }
             await API.post("v1/area", ["cell": cell, "t": at.timeIntervalSince1970])
             await refreshAll()
         }

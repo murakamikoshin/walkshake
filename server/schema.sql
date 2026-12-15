@@ -36,3 +36,22 @@ CREATE INDEX IF NOT EXISTS handle_changes_uid ON handle_changes (uid, t);
 
 -- 予約したIDを、問い合わせのあった人にだけ使わせる（運営が GitHub の「ID を解放」から足す）
 CREATE TABLE IF NOT EXISTS handle_grants (handle TEXT PRIMARY KEY, uid TEXT NOT NULL, note TEXT, t INTEGER NOT NULL);
+
+-- Community: all sharing opt-in, no backfill.
+CREATE TABLE IF NOT EXISTS social_prefs(uid TEXT PRIMARY KEY, heat INTEGER DEFAULT 0, fandom INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS follows(src TEXT, dst TEXT, since INTEGER NOT NULL, PRIMARY KEY(src,dst));
+CREATE INDEX IF NOT EXISTS follows_reverse ON follows(dst,src);
+CREATE TABLE IF NOT EXISTS official_accounts(uid TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS area_pulses(slot INTEGER, voter TEXT, x INTEGER, y INTEGER, PRIMARY KEY(slot,voter));
+CREATE TABLE IF NOT EXISTS gatherings(
+ id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, venue TEXT NOT NULL,
+ detail TEXT NOT NULL, lat REAL, lon REAL, start INTEGER, end INTEGER, capacity INTEGER,
+ secret TEXT UNIQUE NOT NULL, ticket TEXT UNIQUE NOT NULL, cancelled INTEGER DEFAULT 0,
+ announcement TEXT DEFAULT '', badge TEXT, question TEXT DEFAULT '', choiceA TEXT DEFAULT '', choiceB TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS gathering_end ON gatherings(end);
+CREATE TABLE IF NOT EXISTS attendance(event TEXT, uid TEXT, joined INTEGER, vote INTEGER, PRIMARY KEY(event,uid));
+CREATE INDEX IF NOT EXISTS my_events ON attendance(uid,event);
+CREATE TABLE IF NOT EXISTS event_photos(id TEXT PRIMARY KEY,event TEXT,uid TEXT,created INTEGER,img TEXT);
+CREATE INDEX IF NOT EXISTS gallery ON event_photos(event,created);
+CREATE TABLE IF NOT EXISTS event_flags(event TEXT,uid TEXT,reason TEXT,PRIMARY KEY(event,uid));

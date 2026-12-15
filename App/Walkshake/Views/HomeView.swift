@@ -16,6 +16,7 @@ struct HomeView: View {
                             JournalView(journal: HomeJournal(date: context.date, me: app.me))
                         } else {
                             header(home.people)
+                            if home.people.isEmpty { CityPeek().padding(.horizontal,16) }
                             if records.isEmpty {
                                 Nothing(icon: "near", title: "みんなの写真を待っています",
                                         hint: "今日すれ違った人がこのあと追加する写真も、ここに届きます。") {
@@ -44,7 +45,7 @@ struct HomeView: View {
         HStack {
             Text("今日の記録").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
-            Button { nav.select(.encounters) } label: {
+            Button { nav.push(.encountersList) } label: {
                 HStack(spacing: 5) {
                     HStack(spacing: -7) {
                         ForEach(people.prefix(3)) { person in
@@ -121,6 +122,7 @@ struct PostCard: View {
     private var post: Post { record.photos.first { $0.id == selection } ?? record.photos[0] }
     private var sub: String {
         if post.friend { return "友達" }
+        if post.times == 0 { return "フォロー中" }
         if post.times == 1 { return "初めてのすれ違い" }
         return post.times > 3 ? "4回以上のすれ違い" : "\(post.times)回目のすれ違い"
     }
@@ -139,6 +141,7 @@ struct PostCard: View {
                     Text(sub).font(.caption).foregroundStyle(Theme.quiet)
                 }
                 Spacer(minLength: 0)
+                if !post.friend { FollowButton(uid:post.uid) }
                 IconButton(name: "dots", label: "この写真のメニュー") { menu = true }
             }
             .frame(minHeight: 65)
@@ -225,12 +228,13 @@ struct PostCard: View {
 
 /// 今日すれ違った人の一覧：アイコン（追加写真がある人は緑の枠）・名前・すれ違った回数。時刻や場所は出さない
 struct EncountersView: View {
+    var tabRoot = true
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
     var body: some View {
         let list = app.home?.people ?? []
         let albums = Dictionary(uniqueKeysWithValues: (app.home?.records ?? []).map { ($0.id, $0) })
-        PageScreen(title: "今日すれ違った人", tabRoot: true) {
+        PageScreen(title: "今日すれ違った人", tabRoot: tabRoot) {
             Text("\(list.count)人").font(.h3)
             if list.isEmpty {
                 Art(icon: "near")
@@ -242,6 +246,7 @@ struct EncountersView: View {
                         let album = albums[p.uid]
                         let available = album != nil
                         let updated = album.map { app.hasNewPhotos($0) } ?? false
+                        HStack(spacing: 0) {
                         Button { if available { nav.push(.personRecord(p.uid)) } } label: {
                             HStack(spacing: 10) {
                                 Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 38)
@@ -266,16 +271,20 @@ struct EncountersView: View {
                         .allowsHitTesting(available)
                         .accessibilityRemoveTraits(available ? [] : .isButton)
                         .accessibilityLabel("\(p.name)、\(sub(p))\(available ? "、今日の記録あり" : "")")
+                        FollowButton(uid:p.uid).padding(.trailing,10)
+                        }
                     }
                 }
             }
         }
-        .refreshable { await app.refreshAll() }
+        .task { await app.loadNetwork() }
+        .refreshable { await app.refreshAll(); await app.loadNetwork() }
     }
 
     private func sub(_ p: Person) -> String {
         var t: [String] = []
         if p.friend { t.append("友達") }
+        if let artist = app.network.shared.first(where: { $0.uid == p.uid }) { t.append("共通の推し " + artist.name) }
         t.append(p.times <= 1 ? "初めて" : (p.times <= 3 ? "\(p.times)回目" : "4回目+"))
         return t.joined(separator: " · ")
     }

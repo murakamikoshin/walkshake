@@ -122,7 +122,7 @@ struct MyRecordView: View {
                         HStack {
                             if let scope = photo.scope {
                                 Icon(name: scope == "friends" ? "group" : "eye", size: 18)
-                                Text(scope == "friends" ? "友達だけ" : "みんな").font(.subheadline)
+                                Text(scope == "friends" ? "友達だけ" : (scope == "extended" ? "みんな＋フォロワー" : "みんな")).font(.subheadline)
                             }
                             Spacer()
                             Button { nav.push(.activity(photo.id)) } label: {

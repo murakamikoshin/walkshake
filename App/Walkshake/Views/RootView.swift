@@ -31,6 +31,9 @@ struct RootView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: app.showReveal)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: app.onboarded && app.registered)
         .fullScreenCover(item: $nav.camera) { _ in CameraView().environmentObject(nav).overlay { ToastLayer() } }
+        .task(id: app.uid + String(app.registered)) {
+            if app.registered { await app.loadNetwork() }
+        }
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {
@@ -66,6 +69,11 @@ struct RootView: View {
     @ViewBuilder
     private func destination(_ r: Route) -> some View {
         switch r {
+        case .connections(let index): ConnectionsView(index: index)
+        case .event(let id): EventDetail(id:id)
+        case .host: HostEvent()
+        case .joinEvent: JoinEvent()
+        case .encountersList: EncountersView(tabRoot:false)
         case .record(let day): MyRecordView(day: day)
         case .personRecord(let uid): PersonRecordView(uid: uid)
         case .notices: NoticesView()
@@ -99,6 +107,7 @@ struct MainTabs: View {
             Group {
                 switch nav.tab {
                 case .home: HomeView()
+                case .map: CityMapView()
                 case .encounters: EncountersView()
                 case .friends: FriendsView(tabRoot: true)
                 case .me: MeView()
@@ -154,7 +163,7 @@ struct TabBar: View {
     var body: some View {
         HStack(spacing: 0) {
             tab(.home, "ホーム", icon: nav.tab == .home ? "home.fill" : "home")
-            tab(.encounters, "すれ違い", icon: "near")
+            tab(.map, "マップ", icon: "map")
             Button { nav.take(app) } label: {
                 VStack(spacing: 3) {
                     Icon(name: "camera", size: 22)
@@ -166,7 +175,7 @@ struct TabBar: View {
                 .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
             }
             .accessibilityHint(app.me?.currentPost() == nil ? "今日の記録を始める" : "今日の記録に写真を追加")
-            tab(.friends, "友達", icon: "group", badge: !(app.me?.requests.isEmpty ?? true))
+            tab(.friends, "つながり", icon: "group", badge: !(app.me?.requests.isEmpty ?? true))
             tab(.me, "自分", icon: "me")
         }
         .buttonStyle(PressStyle())
@@ -185,7 +194,7 @@ struct TabBar: View {
                     if selected && destination == .me {
                         Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 25)
                     } else {
-                        Icon(name: icon, size: 24)
+                        if destination == .map { Image(systemName: selected ? "map.fill" : "map").font(.system(size:21)) } else { Icon(name: icon, size: 24) }
                     }
                 }
                 .frame(width: 28, height: 28)
