@@ -131,7 +131,7 @@ struct PostCard: View {
             HStack(spacing: 10) {
                 Avatar(uid: post.uid, name: post.name, iconv: post.iconv, size: 36)
                     .padding(4)
-                    .overlay(RoundedRectangle(cornerRadius: 14)
+                    .overlay(Circle()
                         .strokeBorder(app.hasNewPhotos(record) ? Theme.acc : .clear, lineWidth: 2))
                     .accessibilityLabel(app.hasNewPhotos(record) ? "写真の追加あり" : "プロフィール写真")
                 VStack(alignment: .leading, spacing: 2) {
@@ -246,7 +246,7 @@ struct EncountersView: View {
                             HStack(spacing: 10) {
                                 Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 38)
                                     .frame(width: 46, height: 46)
-                                    .overlay(RoundedRectangle(cornerRadius: 46 * 0.3, style: .continuous)
+                                    .overlay(Circle()
                                         .strokeBorder(updated ? Theme.acc : (available ? Theme.ringRead : .clear), lineWidth: 2))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(p.name).font(.subheadline.bold()).lineLimit(1)

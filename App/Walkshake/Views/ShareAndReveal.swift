@@ -20,7 +20,7 @@ struct RevealView: View {
             HStack(spacing: -12) {
                 ForEach(Array(list.prefix(6).enumerated()), id: \.element.uid) { i, p in
                     Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 60)
-                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.black, lineWidth: 3))
+                        .overlay(Circle().stroke(Color.black, lineWidth: 3))
                         .zIndex(Double(10 - i))
                         .opacity(i < shown ? 1 : 0)
                         .scaleEffect(i < shown ? 1 : 0.6)

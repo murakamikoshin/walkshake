@@ -102,7 +102,7 @@ struct FoundFace: View {
     let offset: CGSize
     var body: some View {
         Avatar(uid: uid, name: name, size: 59)
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.black, lineWidth: 3))
+            .overlay(Circle().stroke(Color.black, lineWidth: 3))
             .offset(offset)
             .transition(AnyTransition.scale(scale: 0.85).combined(with: .opacity))
     }

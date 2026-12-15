@@ -49,7 +49,7 @@ struct Avatar: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
+        .clipShape(Circle())
         .accessibilityHidden(true)
     }
 }

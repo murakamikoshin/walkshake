@@ -76,7 +76,7 @@ struct LetterIcon: View {
     let name: String
     var size: CGFloat = 38
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+        Circle()
             .fill(Color(hex: 0x424853))
             .frame(width: size, height: size)
             .overlay(Text(String(name.prefix(1))).font(.system(size: size * 0.4, weight: .semibold)).foregroundColor(Theme.text))

@@ -25,7 +25,7 @@ struct ProfileEditView: View {
         PageScreen(title: "プロフィールを編集") {
             VStack(spacing: 0) {
                 Group {
-                    if let i = icon { Image(uiImage: i).resizable().scaledToFill().frame(width: 84, height: 84).clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous)) }
+                    if let i = icon { Image(uiImage: i).resizable().scaledToFill().frame(width: 84, height: 84).clipShape(Circle()) }
                     else if removeIcon { LetterIcon(name: name, size: 84) }
                     else { Avatar(uid: app.uid, name: name, iconv: app.me?.profile.iconv ?? 0, size: 84) }
                 }
