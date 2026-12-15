@@ -156,6 +156,7 @@ final class AppModel: ObservableObject {
         } catch let f as API.Failure {
             switch f.message {
             case "handle_taken": return "このIDはもう使われてる"
+            case "handle_reserved": return "このIDは運営が確保しています。別のIDにしてください"
             case "handle": return "IDは英小文字・数字・_ と . で3〜20文字"
             case "age": return "16歳から使える"
             case "offline": return "つながらない。電波のいい所でもう一度"
@@ -546,6 +547,7 @@ final class AppModel: ObservableObject {
             switch f.message {
             case "handle_wait": return "IDは30日に1回しか変えられない"
             case "handle_taken": return "このIDはもう使われてる"
+            case "handle_reserved": return "このIDは運営が確保しています。別のIDにしてください"
             case "handle": return "IDは英小文字・数字・_ と . で3〜20文字"
             default: return "保存できなかった"
             }

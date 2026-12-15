@@ -33,3 +33,6 @@ CREATE INDEX IF NOT EXISTS identities_uid ON identities (uid);
 CREATE TABLE IF NOT EXISTS handle_changes (uid TEXT NOT NULL, old TEXT NOT NULL, t INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS handle_changes_old ON handle_changes (old, t);
 CREATE INDEX IF NOT EXISTS handle_changes_uid ON handle_changes (uid, t);
+
+-- 予約したIDを、問い合わせのあった人にだけ使わせる（運営が GitHub の「ID を解放」から足す）
+CREATE TABLE IF NOT EXISTS handle_grants (handle TEXT PRIMARY KEY, uid TEXT NOT NULL, note TEXT, t INTEGER NOT NULL);
