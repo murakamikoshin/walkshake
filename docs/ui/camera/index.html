@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#101010" />
+    <title>Walkshake　今日の記録 | カメラの操作デモ</title>
+    <link rel="stylesheet" href="camera.css" />
+  </head>
+  <body>
+    <aside>
+      <img class="wordmark" src="../brand/walkshake-ink.svg" alt="walkshake." />
+      <div class="index">CAMERA &nbsp; / &nbsp; 01</div>
+      <h1>いつもの景色に、<br />ひとこと添えて。</h1>
+      <p>
+        シャッターを押して、写真を編集。<br />文字やスタンプは、写真の上で指を使って<br />好きな位置に動かせます。
+      </p>
+      <div class="desktopActions">
+        <button data-op="demo">編集例を見る</button><button data-op="help">使い方</button>
+      </div>
+      <small>操作デモです。実際の撮影や投稿は行いません。</small>
+    </aside>
+    <main id="phone">
+      <div id="scene">
+        <canvas id="image" aria-label="写真"></canvas>
+        <canvas id="decor" aria-label="文字・スタンプ・手描き"></canvas>
+        <div id="mark" hidden></div>
+        <div id="guides" hidden></div>
+        <div id="focus" hidden></div>
+      </div>
+      <div id="shade"></div>
+      <header></header>
+      <footer></footer>
+      <div id="notice" hidden role="status"></div>
+      <div id="count" hidden></div>
+      <div id="blink" hidden></div>
+      <div id="scrim" hidden>
+        <section role="dialog" aria-modal="true" aria-labelledby="heading" tabindex="-1"></section>
+      </div>
+    </main>
+    <input type="file" accept="image/*" hidden id="picker" />
+    <script src="../looks.js"></script>
+    <script src="camera.js"></script>
+  </body>
+</html>

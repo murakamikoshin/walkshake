@@ -1,0 +1,64 @@
+# カメラと編集の画面を、画面の大きさが違うシミュレーターで撮る（見た目の確認用・手動で動かす）
+name: Camera shots
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/camera-studio]
+jobs:
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26
+        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - name: Build
+        run: |
+          brew install xcodegen && xcodegen generate
+          xcodebuild build -project Walkshake.xcodeproj -scheme Walkshake -configuration Debug -sdk iphonesimulator \
+            -derivedDataPath dd CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Shoot
+        run: |
+          set -x
+          APP=$(ls -d dd/Build/Products/Debug-iphonesimulator/Walkshake.app)
+          mkdir -p shots
+          xcrun simctl list devices available | grep iPhone
+          ARGS="-uid 8b7162ea-a712-4aca-ba8c-a0bf75eb6d52 -key 18b68bed416f6cba379681c79ca931f9ddb68ce01f06edd5 -onboarded YES -registered YES -revealedCount 9999 -debugScreen camera"
+          for PATTERN in "iPhone 1[6-7] Pro \(" "iPhone (SE|16e)" "iPhone 1[6-7] Pro Max"; do
+            DEV=$(xcrun simctl list devices available | grep -E "$PATTERN" | head -1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
+            [ -z "$DEV" ] && continue
+            NAME=$(xcrun simctl list devices available | grep "$DEV" | sed -E 's/^ *//; s/ \(.*//; s/ /_/g')
+            xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+            xcrun simctl status_bar "$DEV" override --time 18:24 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+            xcrun simctl install "$DEV" "$APP"
+            xcrun simctl privacy "$DEV" grant camera com.koshin.walkshake || true
+            xcrun simctl privacy "$DEV" grant photos com.koshin.walkshake || true
+            xcrun simctl spawn "$DEV" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+            shot() {
+              xcrun simctl terminate "$DEV" com.koshin.walkshake || true
+              xcrun simctl launch "$DEV" com.koshin.walkshake $ARGS $2; sleep $3
+              xcrun simctl io "$DEV" screenshot "shots/${NAME}-$1.png"
+            }
+            shot 01-camera "" 8
+            shot 02-edit "-debugShoot 1 -debugSample 1" 9
+            shot 03-preview "-debugShoot 1 -debugSample 1 -debugTool preview" 10
+            shot 04-filter "-debugShoot 1 -debugSample 1 -debugTool filter" 12
+            shot 05-adjust "-debugShoot 1 -debugSample 1 -debugTool adjust" 11
+            shot 06-text "-debugShoot 1 -debugSample 1 -debugTool text" 11
+            shot 07-stamp "-debugShoot 1 -debugSample 1 -debugTool stamp" 10
+            shot 08-pen "-debugShoot 1 -debugSample 1 -debugTool pen" 10
+            shot 09-mask "-debugShoot 1 -debugSample 1 -debugTool mask" 10
+            shot 10-poll "-debugShoot 1 -debugSample 1 -debugTool poll" 10
+            shot 11-review "-debugShoot 1 -debugSample 1 -debugTool review" 11
+            shot 12-export "-debugShoot 1 -debugSample 1 -debugExport 1" 40
+            DATA=$(xcrun simctl get_app_container "$DEV" com.koshin.walkshake data)
+            cp "$DATA/Documents/export.jpg" "shots/${NAME}-export.jpg" || true
+            cp "$DATA/Documents/export.txt" "shots/${NAME}-export.txt" || true
+            xcrun simctl shutdown "$DEV" || true
+          done
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: camera-shots
+          path: shots
