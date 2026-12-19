@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import AVFoundation
 
 /// 撮影と編集。プレビューは画面いっぱいで、撮影後も同じ画角のまま編集に切り替わる。
 /// 編集は StudioDoc に積み重ね、投稿するときだけ一枚に焼き込む。
@@ -22,6 +23,7 @@ struct CameraView: View {
     @EnvironmentObject var nav: Nav
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var cam = Camera()
     @ObservedObject private var fonts = FontLoader.shared
 
@@ -60,7 +62,7 @@ struct CameraView: View {
     @State private var drawing = false
     @State private var homePreview = false
     @State private var friendsOnly = false
-    /// 「みんな」のとき、今日すれ違っていないフォロワーにも公開する
+    /// すれ違いと友達に加え、フォロワーにもこの写真を見せる
     @State private var extended = false
     @State private var person = false
     @State private var hasText = false
@@ -94,8 +96,7 @@ struct CameraView: View {
     @State private var review = false
     @State private var audience = false
     @State private var askRetake = false
-    @State private var askDay = false
-    @State private var failed = false
+    @State private var postError: String?
     @State private var posting = false
 
     private var existing: [MyToday] { app.me?.record(on: app.recordDay)?.items ?? [] }
@@ -110,6 +111,10 @@ struct CameraView: View {
                 captureScreen
             } else {
                 editScreen
+            }
+            if libraryItem != nil {
+                ProgressView("写真を読み込み中…")
+                    .padding(18).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
             }
         }
         // 画面全体の大きさ（キーボードが出ても縮めない）
@@ -128,14 +133,15 @@ struct CameraView: View {
             debugStart()
             #endif
         }
-        .onDisappear { cam.stop(); countTask?.cancel() }
-        .onChange(of: libraryItem) { _, item in if let item { importPhoto(item) } }
+        .onDisappear { cam.stop(); countTask?.cancel(); noticeTask?.cancel() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active, countdown != nil { cancelCountdown() }
+        }
+        .task(id: libraryItem) { if let item = libraryItem { await importPhoto(item) } }
         .task(id: renderKey) { await renderBase() }
         .sheet(isPresented: $review) { reviewSheet }
         .sheet(isPresented: $audience) { audienceSheet }
         .sheet(isPresented: $askRetake) { retakeSheet }
-        .sheet(isPresented: $askDay) { daySheet }
-        .sheet(isPresented: $failed) { failedSheet }
     }
 
     // MARK: - 撮影画面
@@ -168,7 +174,7 @@ struct CameraView: View {
             VStack(spacing: 0) {
                 captureHeader
                 Spacer(minLength: 0)
-                captureFooter
+                captureFooter.disabled(libraryItem != nil)
             }
             noticeView
         }
@@ -196,8 +202,9 @@ struct CameraView: View {
             .buttonStyle(StudioPress())
             .padding(.horizontal, 3)
             .background(Glass())
+            .disabled(countdown != nil || capturing)
             Spacer(minLength: 0)
-            scopeButton
+            scopeButton.disabled(countdown != nil || capturing)
         }
         .padding(.horizontal, 16).padding(.top, 6)
     }
@@ -210,7 +217,7 @@ struct CameraView: View {
                     Button { cam.setZoom(f, ramp: true); haptic(.selection) } label: {
                         Text(lensLabel(f, on: on))
                             .font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                            .frame(minWidth: 39, minHeight: 37)
+                            .frame(minWidth: 44, minHeight: 44)
                             .background(Circle().fill(on ? Color.white.opacity(0.19) : .clear))
                     }
                     .buttonStyle(StudioPress())
@@ -221,6 +228,8 @@ struct CameraView: View {
             .padding(.vertical, 3).padding(.horizontal, 4)
             .background(Capsule().fill(Color(hex: 0x040506, alpha: 0.34)))
             .opacity(cam.lenses.count > 1 ? 1 : 0)
+            .disabled(cam.lenses.count <= 1 || countdown != nil || capturing)
+            .accessibilityHidden(cam.lenses.count <= 1)
 
             ZStack {
                 HStack {
@@ -238,6 +247,7 @@ struct CameraView: View {
                     .buttonStyle(StudioPress())
                     .accessibilityLabel("カメラを切り替え")
                 }
+                .disabled(capturing || countdown != nil)
                 Button(action: shutterTapped) {
                     Circle().fill(Color.white).padding(4)
                         .overlay(Circle().stroke(Color.white, lineWidth: 4))
@@ -258,7 +268,8 @@ struct CameraView: View {
     private var recordLabel: some View {
         HStack(spacing: 7) {
             Circle().fill(Studio.mint).frame(width: 6, height: 6)
-            Text("今日の記録").font(.system(size: 13, weight: .semibold)).tracking(0.6)
+            Text(existing.isEmpty ? "今日の1枚目" : "今日の\(existing.count + 1)枚目")
+                .font(.system(size: 13, weight: .semibold)).tracking(0.6)
         }
         .shadow(color: .black.opacity(0.5), radius: 6)
     }
@@ -482,16 +493,16 @@ struct CameraView: View {
                         Circle().fill(Studio.mint).frame(width: 6, height: 6)
                         Text(existing.isEmpty ? "今日の記録" : "今日の記録 \(existing.count + 1)枚目").font(.system(size: 15, weight: .bold))
                     }
-                    Text("今日の23:59まで").font(.system(size: 12)).foregroundColor(Color(hex: 0xEEEEEE))
+                    Text("今日の24時まで（日本時間）").font(.system(size: 12)).foregroundColor(Color(hex: 0xEEEEEE))
                 }
                 Spacer()
-                Button { targetDay = Day.today(); review = true } label: {
+                Button { targetDay = Day.today(); postError = nil; review = true } label: {
                     HStack(spacing: 10) {
-                        Text(existing.isEmpty ? "投稿する" : "追加する").font(.system(size: 15, weight: .bold))
+                        Text("投稿前の確認").font(.system(size: 15, weight: .bold)).lineLimit(1)
                         StudioIcon("next", size: 19)
                     }
                     .foregroundColor(Color(hex: 0x101113))
-                    .padding(.horizontal, 21).frame(minHeight: 48)
+                    .padding(.horizontal, 15).frame(minHeight: 48)
                     .background(Capsule().fill(Color.white))
                 }
                 .buttonStyle(StudioPress())
@@ -846,18 +857,31 @@ struct CameraView: View {
         }
     }
 
+    private var audienceName: String {
+        if friendsOnly { return "友達だけ" }
+        return extended ? "今日すれ違った人・友達・フォロワー" : "今日すれ違った人と友達"
+    }
+
     private var scopeButton: some View {
         Button { audience = true } label: {
-            HStack(spacing: 7) {
-                StudioIcon(friendsOnly ? "people" : "eye", size: 19)
-                Text(friendsOnly ? "友達だけ" : "みんな").font(.system(size: 13, weight: .semibold))
-                StudioIcon("down", size: 12)
+            HStack(spacing: 5) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        StudioIcon(friendsOnly ? "people" : "eye", size: 17)
+                        Text(friendsOnly ? "友達だけ" : (extended ? "すれ違い＋友達＋フォロワー" : "すれ違い＋友達"))
+                    }.fixedSize()
+                    Text(friendsOnly ? "友達だけ" : (extended ? "フォロワー含む" : "すれ違い＋友達")).fixedSize()
+                    Text("公開範囲").fixedSize()
+                }.font(.system(size: 13, weight: .semibold))
+                StudioIcon("down", size: 11)
             }
-            .padding(.horizontal, 14).frame(minHeight: 44)
+            .padding(.horizontal, 10).frame(minHeight: 44)
             .background(Glass())
         }
         .buttonStyle(StudioPress())
-        .accessibilityLabel("公開範囲：\(friendsOnly ? "友達だけ" : "みんな")")
+        .accessibilityLabel("公開範囲")
+        .accessibilityValue(audienceName)
+        .accessibilityHint("この写真を見せる相手を変更します")
     }
 
     private func glassIcon(_ name: String, label: String, action: @escaping () -> Void) -> some View {
@@ -898,52 +922,111 @@ struct CameraView: View {
 
     // MARK: - シート
 
-    private var reviewSheet: some View {
-        SheetBox(title: existing.isEmpty ? "今日の記録を投稿" : "今日の記録に追加") {
-            HStack(alignment: .center, spacing: 13) {
-                if let base {
-                    StudioCanvas(base: base, pixel: pixel, doc: doc)
-                        .frame(width: 84, height: 84 / aspect)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    /// 撮影時と投稿直前の両方から同じ選択肢を操作できる。
+    private var audienceOptions: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach([false, true], id: \.self) { onlyFriends in
+                let selected = friendsOnly == onlyFriends
+                Button {
+                    friendsOnly = onlyFriends
+                    if onlyFriends { extended = false }
+                    haptic(.selection)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: onlyFriends ? "person.2.fill" : "arrow.left.arrow.right")
+                            .frame(width: 22)
+                        Text(onlyFriends ? "友達だけ" : "今日すれ違った人と友達")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 0)
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .foregroundColor(selected ? Theme.acc : Theme.quiet)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(.vertical, 6).frame(minHeight: 48).contentShape(Rectangle())
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(friendsOnly ? "友達だけ" : "今日すれ違った人と友達").font(.callout.bold())
-                    Text("今日の23:59まで（日本時間）").font(.footnote).foregroundColor(Theme.quiet)
-                    if let p = doc.poll { Text("投票　\(p[0]) ／ \(p[1])").font(.footnote).foregroundColor(Theme.quiet) }
-                }
-                Spacer(minLength: 0)
+                .buttonStyle(PressStyle())
+                .accessibilityLabel(onlyFriends ? "友達だけ" : "今日すれ違った人と友達")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                if !onlyFriends { Divider() }
             }
-            .padding(.vertical, 8)
             if !friendsOnly {
-                Toggle("フォロワーにも公開", isOn: $extended).tint(Theme.acc).disabled(posting).padding(.vertical, 4)
-                if extended { Hint("今日すれ違っていないフォロワーにも、この写真を公開します。") }
+                Divider()
+                Toggle("フォロワーにも公開", isOn: $extended)
+                    .font(.subheadline).tint(Theme.acc).frame(minHeight: 50)
             }
-            Hint(hasText ? "名札や住所などの文字が写っていないか、もう一度確認してください。" : "名前や住所の写り込みも確認してください。")
-            Btn(posting ? "投稿中…" : (existing.isEmpty ? "投稿する" : "追加する")) { Task { await post() } }
-                .padding(.top, 12).disabled(posting)
-            Btn("公開範囲を変更", kind: .sheetMinor) { review = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { audience = true } }
-                .padding(.top, 8).disabled(posting)
-            Btn("編集に戻る", kind: .bare) { review = false }.disabled(posting)
+        }
+        .padding(.horizontal, 14)
+        .background(Theme.sheetWell, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var audienceNote: String {
+        if friendsOnly { return "すれ違っていない日でも、友達なら見られます。" }
+        if extended { return "このあとすれ違う人や、今日すれ違っていないフォロワーにも見えます。" }
+        return "このあと今日中にすれ違う人にも見えます。"
+    }
+
+    private var reviewSheet: some View {
+        ScrollView {
+            SheetBox(title: existing.isEmpty ? "今日の記録を投稿" : "今日の記録に追加") {
+                HStack(spacing: 14) {
+                    if let base {
+                        StudioCanvas(base: base, pixel: pixel, doc: doc)
+                            .frame(width: 64, height: 64 / aspect)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .accessibilityLabel("投稿する写真")
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(audienceName).font(.callout.bold())
+                        Text("\(dayLabel(targetDay)) 24時まで（日本時間）")
+                            .font(.footnote).foregroundColor(Theme.quiet)
+                        if let p = doc.poll { Text("投票　\(p[0]) ／ \(p[1])").font(.footnote) }
+                    }
+                }.padding(.vertical, 8)
+                audienceOptions.padding(.top, 8)
+                Text(audienceNote).font(.footnote).foregroundColor(Theme.quiet).padding(.vertical, 10)
+                Label(privacyReminder, systemImage: "eye")
+                    .font(.footnote).foregroundColor(Theme.bare).fixedSize(horizontal: false, vertical: true)
+                if let postError {
+                    Text(postError).font(.subheadline).foregroundColor(Theme.red).padding(.top, 12)
+                }
+                Btn(submitTitle) { Task { await post() } }
+                    .padding(.top, 16).disabled(checking)
+                Btn("編集に戻る", kind: .bare) { review = false }
+            }
+            .disabled(posting)
         }
         .interactiveDismissDisabled(posting)
-        .fitSheet()
+        .presentationDetents([.fraction(0.82), .large])
+        .presentationBackground(Theme.sheet)
+        .presentationDragIndicator(.visible)
+    }
+
+    private var submitTitle: String {
+        if posting { return "投稿中…" }
+        if checking { return "写真を確認中…" }
+        return existing.isEmpty ? "投稿する" : "追加する"
+    }
+
+    private var privacyReminder: String {
+        if checking { return "人や文字の写り込みを端末上で確認しています。" }
+        if person && hasText { return "顔や名札、住所などは編集画面で隠せます。" }
+        if person { return "人が写っています。公開してよいか確認しましょう。" }
+        if hasText { return "文字が写っています。名札や住所は編集画面で隠せます。" }
+        return "名前や住所などの写り込みを確認しましょう。"
     }
 
     private var audienceSheet: some View {
-        SheetBox(title: "この写真を見せる人") {
-            Hint("「みんな」は友達と、今日すれ違った人。投稿のあとにすれ違った人にも、今日の23:59まで見えます。")
-            ForEach([false, true], id: \.self) { f in
-                Btn(kind: friendsOnly == f ? .primary : .sheetMinor) {
-                    friendsOnly = f; extended = false; audience = false; haptic(.selection)
-                } label: {
-                    Text(f ? "友達だけ" : "みんな")
-                    if friendsOnly == f { StudioIcon("check", size: 16) }
-                }
-                .padding(.top, 9)
+        ScrollView {
+            SheetBox(title: "この写真を見せる人") {
+                audienceOptions
+                Hint(audienceNote).padding(.top, 12)
+                Small("公開は今日の24時まで（日本時間）")
+                Btn("完了") { audience = false }.padding(.top, 18)
             }
-            if person { Hint("人が写っています。見せる相手を確かめてください。").padding(.top, 10) }
         }
-        .fitSheet()
+        .presentationDetents([.height(430), .large])
+        .presentationBackground(Theme.sheet)
+        .presentationDragIndicator(.visible)
     }
 
     private var retakeSheet: some View {
@@ -955,45 +1038,20 @@ struct CameraView: View {
         .fitSheet()
     }
 
-    private var daySheet: some View {
-        SheetBox(title: "日付が変わりました") {
-            Hint("この写真は、今日（\(dayLabel(Day.today()))）の記録として投稿します。")
-            Btn(existing.isEmpty ? "今日の記録として投稿" : "今日の記録に追加") {
-                askDay = false; targetDay = Day.today(); Task { await post(confirmedDay: true) }
-            }.padding(.top, 12)
-            Btn("編集に戻る", kind: .bare) { askDay = false }
-        }
-        .fitSheet()
-    }
-
-    private var failedSheet: some View {
-        SheetBox(title: "投稿できませんでした") {
-            Hint("編集した写真はこのままです。通信を確認して、もう一度お試しください。")
-            Btn("再送する") { failed = false; Task { await post() } }.padding(.top, 10)
-            Btn("編集に戻る", kind: .bare) { failed = false }
-        }
-        .fitSheet()
-    }
-
     private var deniedView: some View {
-        VStack(spacing: 0) {
-            NavLine("許可が必要です") { dismiss() }
-            VStack(alignment: .leading, spacing: 14) {
-                Spacer(minLength: 0)
-                Art(icon: "lock")
-                H2("カメラが使えません")
-                Hint("設定でカメラを許可してください。写真は端末から選べます。")
-                Spacer(minLength: 0)
-                Btn("設定を開く") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
-                PhotosPicker(selection: $libraryItem, matching: .images) {
-                    Text("写真を選ぶ").font(.callout.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 49)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.minor))
-                }
-                Btn("閉じる", kind: .bare) { dismiss() }
+        PageScreen(title: "今日の記録") {
+            Art(icon: "lock")
+            H2("カメラはオフです")
+            Hint("端末の写真からも投稿できます。撮影するには設定でカメラを許可してください。")
+            PhotosPicker(selection: $libraryItem, matching: .images) {
+                Text("写真を選ぶ").font(.callout.weight(.semibold)).foregroundColor(.black)
+                    .frame(maxWidth: .infinity, minHeight: 49)
+                    .background(Theme.text, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }.disabled(libraryItem != nil)
+            Btn("設定を開く", kind: .minor) {
+                if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
             }
-            .padding(.horizontal, 21).padding(.bottom, 16)
         }
-        .swipeBack()
     }
 
     // MARK: - 撮影の動き
@@ -1020,7 +1078,7 @@ struct CameraView: View {
     }
 
     private func flipCamera() {
-        guard raw == nil, !capturing else { return }
+        guard raw == nil, !capturing, countdown == nil, libraryItem == nil else { return }
         haptic(.light)
         focusPoint = nil
         cam.flip()
@@ -1050,15 +1108,17 @@ struct CameraView: View {
 
     private func shutterTapped() {
         if countdown != nil { cancelCountdown(); return }
-        guard !capturing else { return }
+        guard !capturing, libraryItem == nil else { return }
         if timer > 0 {
+            countdown = timer
             countTask = Task { @MainActor in
                 for n in stride(from: timer, to: 0, by: -1) {
+                    guard !Task.isCancelled else { return }
                     countdown = n
                     haptic(.light)
-                    try? await Task.sleep(for: .seconds(1))
-                    if Task.isCancelled { countdown = nil; return }
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 }
+                guard !Task.isCancelled else { return }
                 countdown = nil
                 capture()
             }
@@ -1075,15 +1135,23 @@ struct CameraView: View {
     }
 
     private func capture() {
-        guard !capturing else { return }
+        guard !capturing, raw == nil, libraryItem == nil, scenePhase == .active else { return }
         capturing = true
         focusPoint = nil
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         let useScreenFlash = flashOn && (cam.front || !cam.hasFlash)
         let go = {
+            guard scenePhase == .active, raw == nil else {
+                screenFlash = false; capturing = false; return
+            }
             #if targetEnvironment(simulator)
             let take: (Bool, @escaping (UIImage?) -> Void) -> Void = { _, done in done(nil) }
             #else
+            guard cam.running, cam.session.isRunning, !cam.session.inputs.isEmpty, !cam.session.outputs.isEmpty else {
+                screenFlash = false; capturing = false
+                say("カメラを使えません。左下から写真を選べます。")
+                return
+            }
             let take: (Bool, @escaping (UIImage?) -> Void) -> Void = { f, done in cam.shoot(flash: f, done) }
             #endif
             take(flashOn && !useScreenFlash) { shot in
@@ -1109,14 +1177,14 @@ struct CameraView: View {
         }
     }
 
-    private func importPhoto(_ item: PhotosPickerItem) {
-        Task { @MainActor in
-            defer { libraryItem = nil }
-            guard let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) else {
-                toast("この写真は読み込めませんでした"); return
-            }
-            enterEdit(img.covered(aspect: aspect, width: 1080))
+    @MainActor private func importPhoto(_ item: PhotosPickerItem) async {
+        defer { if libraryItem == item { libraryItem = nil } }
+        guard let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) else {
+            if !Task.isCancelled { toast("この写真は読み込めませんでした") }
+            return
         }
+        guard !Task.isCancelled, libraryItem == item, !capturing, raw == nil else { return }
+        enterEdit(img.covered(aspect: aspect, width: 1080))
     }
 
     private func enterEdit(_ img: UIImage) {
@@ -1416,41 +1484,57 @@ struct CameraView: View {
 
     // MARK: - 投稿
 
-    private func post(confirmedDay: Bool = false) async {
-        guard !posting, let raw else { return }
-        if !confirmedDay && Day.today() != targetDay {
-            review = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { askDay = true }
-            return
-        }
+    private func postingError(_ message: String) {
+        postError = message
+        UIAccessibility.post(notification: .announcement, argument: message)
+    }
+
+    private func confirmNewDay() {
+        targetDay = Day.today()
+        extended = false
+        postingError("日付が変わりました。\(dayLabel(targetDay))の公開範囲をもう一度確認してください。")
+    }
+
+    private func post() async {
+        guard review, !posting, !checking, let raw else { return }
+        guard Day.today() == targetDay else { confirmNewDay(); return }
         posting = true
+        postError = nil
+        defer { posting = false }
         // 高画質の原画からもう一度作り直してから焼き込む（プレビュー用の画像は使わない）
         var full = raw
         if doc.hasColor {
             guard let r = await LookRenderer.shared.renderStudio(raw, edit: doc.photoEdit, tune: doc.tune) else {
-                posting = false; toast("写真を用意できませんでした"); return
+                postingError("写真を用意できませんでした。もう一度お試しください。"); return
             }
             full = r
         }
         var px: UIImage? = nil
-        if doc.mask.contains(where: { $0.kind == .pixel }) { px = await LookRenderer.shared.pixelated(full) }
+        if doc.mask.contains(where: { $0.kind == .pixel }) {
+            px = await LookRenderer.shared.pixelated(full)
+            guard px != nil else {
+                postingError("モザイクを反映できなかったため、投稿を中止しました。")
+                return
+            }
+        }
         guard let image = StudioCanvas.export(base: full, pixel: px, doc: doc) else {
-            posting = false; toast("写真を用意できませんでした"); return
+            postingError("写真を用意できませんでした。もう一度お試しください。"); return
         }
         let adding = !existing.isEmpty
         let p = doc.poll.map { ($0[0], $0[1]) }
         let e = await app.upload(image: image, shotID: shotID, day: targetDay,
                                  scope: friendsOnly ? "friends" : (extended ? "extended" : "all"), person: person, poll: p)
-        posting = false
-        review = false
         if let e {
             if e.contains("日付") {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { askDay = true }
+                confirmNewDay()
             } else if e.contains("つながらない") || e == "上げられなかった" {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { failed = true }
-            } else { toast(e) }
+                postingError("投稿を確認できません。編集内容はこのまま、通信を確認して再度お試しください。")
+            } else {
+                postingError(e)
+            }
             return
         }
+        review = false
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         toast(adding ? "今日の記録に追加しました" : "今日の記録を始めました")
         let day = targetDay

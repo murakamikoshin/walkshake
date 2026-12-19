@@ -9,7 +9,7 @@ enum Route: Hashable {
     case activity(String), record(String), personRecord(String)
 }
 
-enum MainTab { case home, map, encounters, friends, me }
+enum MainTab { case home, map, friends, me }
 
 /// 画面の切り替えをまとめる（押して進む画面・カメラ・写真）
 @MainActor

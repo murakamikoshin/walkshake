@@ -2,7 +2,7 @@ import Foundation
 import MultipeerConnectivity
 
 /// 「近くの人と」。この画面を開いている間だけ、近くで同じ画面を開いている人を探して、見つけたそばからすれ違う。
-/// 接続はしない（相手のIDと名前を受け取るだけ）。
+/// 接続はせず、旧版の名前欄もプロフィールには使わない。
 final class NearbyEngine: NSObject {
     static let serviceType = "walkshake"
     var onFound: (_ uid: String, _ name: String, _ seconds: Double) -> Void = { _, _, _ in }
@@ -35,6 +35,7 @@ final class NearbyEngine: NSObject {
     }
 
     func stop() {
+        adv?.delegate = nil; browser?.delegate = nil
         adv?.stopAdvertisingPeer(); browser?.stopBrowsingForPeers()
         if adv != nil { Log.add("近くの人と 終了") }
         adv = nil; browser = nil; peer = nil
@@ -48,20 +49,21 @@ extension NearbyEngine: MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowse
 
     func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didNotStartAdvertisingPeer error: Error) {
         Log.add("近くの人と：合図を出せない \(error.localizedDescription)")
-        DispatchQueue.main.async { self.onFail() }
+        DispatchQueue.main.async { if self.adv === advertiser { self.onFail() } }
     }
 
     func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
-        guard let u = info?["u"], u != myUid, !seen.contains(u) else { return }
-        seen.insert(u)
-        let secs = Date().timeIntervalSince(startedAt)
-        DispatchQueue.main.async { self.onFound(u, info?["n"] ?? "だれか", secs) }
+        guard let u = info?["u"], !u.isEmpty, u.utf8.count <= 128 else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, browser === self.browser, u != self.myUid, self.seen.insert(u).inserted else { return }
+            self.onFound(u, "Walkshake", Date().timeIntervalSince(self.startedAt))
+        }
     }
 
     func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {}
 
     func browser(_ browser: MCNearbyServiceBrowser, didNotStartBrowsingForPeers error: Error) {
         Log.add("近くの人と：探せない \(error.localizedDescription)")
-        DispatchQueue.main.async { self.onFail() }
+        DispatchQueue.main.async { if self.browser === browser { self.onFail() } }
     }
 }

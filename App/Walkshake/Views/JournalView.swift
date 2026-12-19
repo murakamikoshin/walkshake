@@ -1,165 +1,130 @@
 import SwiftUI
 
-/// 位置・方角・距離には結びつかない、すれ違った順の固定席。
-struct EncounterOrbit: View {
-    @EnvironmentObject private var app: AppModel
-    @EnvironmentObject private var nav: Nav
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let people: [Person]
-    let posted: Set<String>
-    private let seats: [CGPoint] = [
-        .init(x: 0.21, y: 0.33), .init(x: 0.77, y: 0.65), .init(x: 0.65, y: 0.19),
-        .init(x: 0.33, y: 0.81), .init(x: 0.1, y: 0.69), .init(x: 0.9, y: 0.27),
-    ]
-    private var active: Bool {
-        !reduceMotion && !app.paused && app.locationStatus != .denied && app.locationStatus != .restricted
-    }
-    private var visible: [Person] {
-        Array(people.sorted { $0.first == $1.first ? $0.uid < $1.uid : $0.first < $1.first }.prefix(seats.count))
-    }
-    var body: some View {
-        VStack(spacing: 0) {
-            Button {
-                nav.push(.encountersList)
-            } label: {
-                HStack(spacing: 6) {
-                    Text("今日のすれ違い").font(.title3.bold())
-                    Spacer()
-                    Text("\(people.count)").font(.headline.monospacedDigit())
-                    Text("人").font(.footnote).foregroundStyle(Theme.quiet)
-                    Icon(name: "right", size: 14)
-                }.frame(minHeight: 48).contentShape(Rectangle())
-            }.padding(.horizontal, 18)
-            GeometryReader { box in
-                ZStack {
-                    field
-                    Button {
-                        nav.me()
-                    } label: {
-                        Avatar(uid: app.uid, name: app.name, iconv: app.me?.profile.iconv ?? 0, size: 64)
-                            .padding(4).overlay(Circle().stroke(.white.opacity(0.8), lineWidth: 1))
-                    }.accessibilityLabel("自分の記録を見る")
-                    ForEach(Array(visible.enumerated()), id: \.element.id) { i, p in
-                        person(p, hasPhoto: posted.contains(p.uid))
-                            .position(x: seats[i].x * box.size.width, y: seats[i].y * box.size.height)
-                    }
-                }.frame(width: box.size.width, height: box.size.height)
-            }.frame(height: 222)
-            if people.isEmpty {
-                Button {
-                    nav.push(.near)
-                } label: {
-                    HStack(spacing: 6) {
-                        Icon(name: "near", size: 17).foregroundColor(Theme.acc)
-                        Text("近くの人と試す").font(.footnote.weight(.medium))
-                    }.padding(.horizontal, 16).padding(.vertical, 9).background(Theme.well, in: Capsule()).frame(
-                        minHeight: 44)
-                }
-            } else {
-                Button {
-                    nav.push(.encountersList)
-                } label: {
-                    HStack(spacing: 12) {
-                        if !posted.isEmpty { Label("写真あり", systemImage: "circle").foregroundStyle(Theme.acc) }
-                        if visible.contains(where: { $0.times > 1 }) {
-                            Label("再会", systemImage: "arrow.counterclockwise")
-                        }
-                        if posted.isEmpty { Text("すれ違った人を見る").fontWeight(.medium) }
-                        if people.count > seats.count { Text("ほか\(people.count - seats.count)人") }
-                    }.font(.caption).foregroundStyle(Theme.bare).frame(minHeight: 44)
-                }
-            }
-        }.buttonStyle(PressStyle()).padding(.bottom, 10)
-    }
-
-    private var field: some View {
-        Rectangle().fill(
-            RadialGradient(colors: [Color(hex: 0x064B35), .black], center: .center, startRadius: 0, endRadius: 188)
-        )
-        .overlay {
-            ZStack {
-                ForEach([56, 93, 133, 174, 220], id: \.self) { r in
-                    Circle().stroke(Theme.acc.opacity(24 / Double(r)), lineWidth: 0.75)
-                        .frame(width: CGFloat(2 * r), height: CGFloat(2 * r))
-                }
-                if active { Ripple() }
-            }
-        }
-        .mask(
-            LinearGradient(
-                colors: [.clear, .black, .black, .black, .black, .clear], startPoint: .top, endPoint: .bottom)
-        )
-        .allowsHitTesting(false).accessibilityHidden(true)
-    }
-
-    private func person(_ p: Person, hasPhoto: Bool) -> some View {
-        Button {
-            nav.push(hasPhoto ? .personRecord(p.uid) : .encountersList)
-        } label: {
-            Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 39)
-                .padding(4).background(.black, in: Circle())
-                .overlay(Circle().stroke(hasPhoto ? Theme.acc : Theme.outline, lineWidth: hasPhoto ? 2 : 1))
-                .overlay(alignment: .bottomTrailing) {
-                    if p.times > 1 {
-                        Image(systemName: "arrow.counterclockwise").font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.black).frame(width: 18, height: 18).background(.white, in: Circle())
-                    }
-                }
-        }
-        .accessibilityLabel(p.name + (p.times > 1 ? "、再会" : "") + (hasPhoto ? "、写真を見る" : "、一覧を見る"))
-    }
-}
-
-private struct Ripple: View {
-    @State private var expand = false
-    var body: some View {
-        Circle().stroke(Theme.acc, lineWidth: 0.7).frame(width: 80, height: 80)
-            .scaleEffect(expand ? 3.3 : 1).opacity(expand ? 0 : 0.55)
-            .onAppear { withAnimation(.easeOut(duration: 4.8).repeatForever(autoreverses: false)) { expand = true } }
-    }
-}
-
+/// 見られる写真がない日も、自分の記録は撮影・確認できる。
 struct JournalView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var nav: Nav
     let journal: HomeJournal
+    let date: Date
+    let hasEncounters: Bool
+
+    // 同じサービス日には、すれ違った人同士に同じ問いが出る。
+    private var prompt: String {
+        switch Day.cal.component(.weekday, from: date) {
+        case 1: return "今日はどんな空？"
+        case 2: return "今日、目に留まった色は？"
+        case 3: return "足もとに何が見える？"
+        case 4: return "今日の小さな発見は？"
+        case 5: return "ふと見上げた景色は？"
+        case 6: return "今日、心が弾んだ瞬間は？"
+        default: return "今日の光はどんな色？"
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            Spacer(minLength: 32)
-            if journal.post != nil {
-                Button {
-                    nav.push(.record(app.recordDay))
-                } label: {
-                    Label("今日の記録", systemImage: "photo.on.rectangle").font(.title2.bold()).frame(minHeight: 44)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(journal.dateLabel).font(.caption.weight(.semibold))
+                    .shadow(color: .black.opacity(0.6), radius: 3)
+                Spacer(minLength: 36)
+                if journal.post != nil {
+                    Button { nav.push(.record(Day.today(date))) } label: {
+                        HStack(spacing: 8) {
+                            Text("今日の記録").font(.title2.bold())
+                            Icon(name: "right", size: 18)
+                        }.frame(minHeight: 44)
+                    }.accessibilityHint("自分の写真を開きます")
+                } else {
+                    Text(prompt).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text("「すれ違い＋友達」で投稿すると、今日すれ違った人にも届きます。")
+                        .font(.footnote).foregroundStyle(Theme.time)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            } else {
-                Text("今日、すれ違う誰かへ。").font(.title2.bold())
-                Text("「みんな」で、今日すれ違った人にも、これからすれ違う人にも届きます。")
-                    .font(.footnote).fixedSize(horizontal: false, vertical: true)
+                Button { nav.take(app) } label: {
+                    Label(journal.post == nil ? "1枚目を撮る" : "写真を追加", systemImage: "camera")
+                        .font(.subheadline.bold()).foregroundStyle(.black).padding(.horizontal, 17)
+                        .frame(minHeight: 44).background(.white, in: Capsule())
+                }.padding(.top, 4)
             }
-            Button {
-                nav.take(app)
-            } label: {
-                Label(journal.post == nil ? "最初の1枚を撮る" : "写真を追加", systemImage: "camera")
-                    .font(.subheadline.bold()).foregroundStyle(.black).padding(.horizontal, 17)
-                    .frame(minHeight: 44).background(.white, in: Capsule())
+            .padding(18).frame(maxWidth: .infinity, minHeight: 220, alignment: .bottomLeading)
+            .background {
+                if let post = journal.post {
+                    PostImage(id: post.id, aspect: nil)
+                        .overlay(LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.84)],
+                                                startPoint: .top, endPoint: .bottom))
+                        .accessibilityHidden(true)
+                } else {
+                    JournalSky(cover: journal.cover)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+            Button { nav.push(nextRoute) } label: {
+                HStack(spacing: 12) {
+                    Icon(name: hasEncounters ? "swap" : (app.paused ? "stop" : "near"), size: 21)
+                        .foregroundStyle(app.paused && !hasEncounters ? Theme.quiet : Theme.acc)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(nextTitle).font(.subheadline.bold())
+                        Text(nextHint).font(.footnote).foregroundStyle(Theme.quiet)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Icon(name: "right", size: 16).foregroundStyle(Theme.quiet)
+                }
+                .padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
             }
         }
-        .padding(18).frame(maxWidth: .infinity, minHeight: 200, alignment: .bottomLeading)
-        .background(
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.5), .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
-        )
-        .background {
-            if let post = journal.post {
-                PostImage(id: post.id, aspect: nil).accessibilityHidden(true)
-            } else {
-                Image(journal.cover).resizable().scaledToFill().accessibilityHidden(true)
-            }
+        .buttonStyle(PressStyle()).padding(.horizontal, 16).padding(.top, 8)
+    }
+
+    private var nextRoute: Route {
+        hasEncounters ? .encountersList : (app.paused ? .settings : .near)
+    }
+    private var nextTitle: String {
+        if hasEncounters { return "今日すれ違った人を見る" }
+        return app.paused ? "すれ違いは一時停止中" : "近くの人と試す"
+    }
+    private var nextHint: String {
+        if hasEncounters { return "今見られる写真はまだありません。" }
+        return app.paused ? "設定から再開できます。" : "同じ画面を開いた人とすれ違えます。"
+    }
+}
+
+/// 交差する2本の道。時刻で空の色を変え、実際の位置や移動は描かない。
+private struct JournalSky: View {
+    let cover: String
+    private var sky: Color {
+        switch cover {
+        case "HomeMorning": return Color(hex: 0x26534D)
+        case "HomeDay": return Color(hex: 0x244965)
+        case "HomeEvening": return Color(hex: 0x68405B)
+        default: return Color(hex: 0x343665)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .buttonStyle(PressStyle()).padding(.horizontal, 16)
+    }
+    var body: some View {
+        LinearGradient(colors: [sky, Color(hex: 0x101419), Theme.well], startPoint: .topTrailing, endPoint: .bottom)
+            .overlay(alignment: .topTrailing) {
+                Canvas { context, size in
+                    let w = size.width, h = size.height
+                    for rising in [false, true] {
+                        let color = rising ? Theme.acc : Color(hex: 0xBBC1FF)
+                        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                            CGPoint(x: w * x, y: h * (rising ? 1 - y : y))
+                        }
+                        var path = Path()
+                        path.move(to: point(0, 0.18))
+                        path.addCurve(to: point(1, 0.82), control1: point(0.58, 0.18), control2: point(0.42, 0.82))
+                        context.stroke(path, with: .color(color.opacity(0.84)), lineWidth: 1.8)
+                        let dot = path.trimmedPath(from: 0, to: rising ? 0.73 : 0.32).currentPoint ?? .zero
+                        context.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8)),
+                                     with: .color(color))
+                    }
+                }
+                .frame(width: 174, height: 84)
+                .mask(LinearGradient(colors: [.clear, .white, .white, .white, .white], startPoint: .leading, endPoint: .trailing))
+            }
+            .accessibilityHidden(true)
     }
 }
 

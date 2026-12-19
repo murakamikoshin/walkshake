@@ -10,6 +10,7 @@ final class LocationEngine: NSObject, CLLocationManagerDelegate {
     var onAuthChange: (CLAuthorizationStatus) -> Void = { _ in }
 
     private let m = CLLocationManager()
+    private var running = false
     private var lastCell = ""
     private var lastSent = Date.distantPast
     private(set) var highAccuracy = false
@@ -33,6 +34,7 @@ final class LocationEngine: NSObject, CLLocationManagerDelegate {
     }
 
     func start(highAccuracy: Bool) {
+        running = true
         self.highAccuracy = highAccuracy
         guard m.authorizationStatus == .authorizedAlways || m.authorizationStatus == .authorizedWhenInUse else { return }
         m.allowsBackgroundLocationUpdates = m.authorizationStatus == .authorizedAlways
@@ -51,11 +53,15 @@ final class LocationEngine: NSObject, CLLocationManagerDelegate {
 
     /// 画面を開いたときに一度だけ今の位置を取る
     func nudge() {
+        guard running else { return }
         guard m.authorizationStatus == .authorizedAlways || m.authorizationStatus == .authorizedWhenInUse else { return }
         m.requestLocation()
     }
 
     func stop() {
+        running = false
+        lastCoordinate = nil
+        lastCell = ""
         m.stopUpdatingLocation()
         m.stopMonitoringSignificantLocationChanges()
         m.stopMonitoringVisits()
@@ -64,7 +70,7 @@ final class LocationEngine: NSObject, CLLocationManagerDelegate {
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         onAuthChange(manager.authorizationStatus)
-        start(highAccuracy: highAccuracy)
+        if running { start(highAccuracy: highAccuracy) }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -83,6 +89,7 @@ final class LocationEngine: NSObject, CLLocationManagerDelegate {
     }
 
     private func report(_ c: CLLocationCoordinate2D, at: Date, why: String) {
+        guard running else { return }
         lastCoordinate = c
         onFix(c)
         let cell = Geohash.encode(lat: c.latitude, lon: c.longitude, precision: 7)

@@ -31,9 +31,22 @@ final class BLEEngine: NSObject {
     func stop() {
         guard running else { return }
         running = false
-        central?.stopScan()
-        peripheral?.stopAdvertising()
-        peripheral?.removeAllServices()
+        if central?.state == .poweredOn {
+            central.stopScan()
+            for p in connecting.values { p.delegate = nil; central.cancelPeripheralConnection(p) }
+        }
+        if peripheral?.state == .poweredOn {
+            peripheral.stopAdvertising()
+            peripheral.removeAllServices()
+        }
+        central?.delegate = nil
+        peripheral?.delegate = nil
+        tokenChar = nil
+        connecting.removeAll()
+        rssiOf.removeAll()
+        lastRead.removeAll()
+        central = nil
+        peripheral = nil
         Log.add("Bluetooth 停止")
     }
 
@@ -58,7 +71,9 @@ final class BLEEngine: NSObject {
     }
 
     private func finish(_ p: CBPeripheral) {
+        guard running, connecting[p.identifier] === p else { return }
         connecting[p.identifier] = nil
+        rssiOf[p.identifier] = nil
         central.cancelPeripheralConnection(p)
     }
 }
@@ -69,6 +84,7 @@ extension BLEEngine: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard running, central === self.central else { return }
         switch central.state {
         case .poweredOn: scan()
         case .poweredOff: Log.add("Bluetoothがオフ")
@@ -78,6 +94,7 @@ extension BLEEngine: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        guard running, central === self.central else { return }
         let id = p.identifier
         if let t = lastRead[id], Date().timeIntervalSince(t) < 600 { return }   // 同じ相手は10分あける
         if connecting[id] != nil { return }
@@ -86,31 +103,37 @@ extension BLEEngine: CBCentralManagerDelegate, CBPeripheralDelegate {
         p.delegate = self
         central.connect(p, options: nil)
         // つながらないまま止まらないように10秒で打ち切る
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-            guard let self, let q = self.connecting[id] else { return }
-            self.finish(q)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self, weak p] in
+            guard let self, let p, self.connecting[id] === p else { return }
+            self.finish(p)
         }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
+        guard running, central === self.central, connecting[p.identifier] === p else { return }
         p.discoverServices([Self.serviceUUID])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+        guard running, central === self.central else { return }
         connecting[p.identifier] = nil
+        rssiOf[p.identifier] = nil
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        guard running, connecting[p.identifier] === p else { return }
         guard let s = p.services?.first(where: { $0.uuid == Self.serviceUUID }) else { finish(p); return }
         p.discoverCharacteristics([Self.tokenUUID], for: s)
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
+        guard running, connecting[p.identifier] === p else { return }
         guard let c = s.characteristics?.first(where: { $0.uuid == Self.tokenUUID }) else { finish(p); return }
         p.readValue(for: c)
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
+        guard running, connecting[p.identifier] === p else { return }
         defer { finish(p) }
         guard let d = c.value, let token = String(data: d, encoding: .utf8), !token.isEmpty else { return }
         lastRead[p.identifier] = Date()
@@ -128,11 +151,12 @@ extension BLEEngine: CBPeripheralManagerDelegate {
     }
 
     func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
-        if peripheral.state == .poweredOn { advertise() }
+        guard running, peripheral === self.peripheral else { return }
+        if peripheral.state == .poweredOn { advertise() } else { tokenChar = nil }
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
-        guard request.characteristic.uuid == Self.tokenUUID else { peripheral.respond(to: request, withResult: .attributeNotFound); return }
+        guard running, peripheral === self.peripheral, request.characteristic.uuid == Self.tokenUUID else { peripheral.respond(to: request, withResult: .attributeNotFound); return }
         let data = Data(tokenProvider().utf8)
         guard request.offset <= data.count else { peripheral.respond(to: request, withResult: .invalidOffset); return }
         request.value = data.subdata(in: request.offset..<data.count)

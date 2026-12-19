@@ -4,31 +4,45 @@ import CoreLocation
 struct HomeView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
+    @State private var filter = EncounterFilter.all
 
     var body: some View {
         TimelineView(.everyMinute) { context in
+            let today = Day.today(context.date)
+            let home = app.home.flatMap { $0.day == today ? $0 : nil }
+            let records = home?.encounterRecords ?? []
+            // 写真のある人だけを数える。既読になっても、見ている写真はフィードから消さない。
+            let mixed = EncounterFilter.isMixed(times: records.map { $0.latest.times })
+            let visible = mixed ? records.filter { filter.matches(times: $0.latest.times) } : records
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     LocationNotice()
-                    if let home = app.home, home.day == Day.today(context.date) {
-                        let records = home.encounterRecords
+                    if let home {
                         let journal = HomeJournal(date: context.date, me: app.me)
-                        EncounterOrbit(people: home.people, posted: Set(records.map(\.id)))
+                        if app.offline {
+                            Button { Task { await app.refreshAll() } } label: {
+                                Label("オフライン · 再読み込み", systemImage: "arrow.clockwise")
+                                    .font(.footnote).foregroundStyle(Theme.quiet).frame(minHeight: 44)
+                            }.padding(.horizontal, 16)
+                        }
                         if records.isEmpty {
-                            JournalView(journal: journal)
+                            JournalView(journal: journal, date: context.date, hasEncounters: !home.people.isEmpty)
                         } else {
-                            HStack {
-                                Text("すれ違った人の写真").font(.headline)
-                                Spacer()
-                                Button { nav.take(app) } label: {
-                                    Label(journal.post == nil ? "写真を撮る" : "写真を追加", systemImage: "camera")
-                                        .font(.footnote).padding(.horizontal,12).padding(.vertical,8)
-                                        .background(Theme.well, in: Capsule()).frame(minHeight:44)
-                                }
-                            }.padding(.horizontal,16)
-                            ForEach(Array(records.enumerated()), id: \.element.id) { n, record in
-                                PostCard(record: record).padding(.horizontal, 16)
-                                if n == 4 && records.count > 5 { AdCard() }
+                            if mixed {
+                                EncounterFilterBar(selection: $filter).padding(.horizontal, 16)
+                            } else {
+                                HStack {
+                                    Text("すれ違った人の写真").font(.headline).accessibilityAddTraits(.isHeader)
+                                    Spacer()
+                                    IconButton(name: "camera", label: journal.post == nil ? "写真を撮る" : "写真を追加") {
+                                        nav.take(app)
+                                    }
+                                }.padding(.horizontal, 16)
+                            }
+                            ForEach(Array(visible.enumerated()), id: \.element.id) { n, record in
+                                PostCard(record: record, openRecord: { nav.push(.personRecord(record.id)) })
+                                    .padding(.horizontal, 16)
+                                if n == 4 && visible.count > 5 { AdCard() }
                             }
                         }
                         CityPeek().padding(16)
@@ -38,37 +52,35 @@ struct HomeView: View {
                             Btn("再読み込み") { Task { await app.refreshAll() } }
                         }
                     } else {
-                        ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 240)
+                        ProgressView("今日の写真を読み込んでいます").tint(.white)
+                            .frame(maxWidth: .infinity, minHeight: 240)
                     }
                 }
             }
+            .onChange(of: today) { _, _ in filter = .all }
+            .onChange(of: app.uid) { _, _ in filter = .all }
+            .onChange(of: mixed) { _, available in if !available { filter = .all } }
             .refreshable { await app.refreshAll() }
         }
     }
-
 }
 
-/// 位置情報がオフのときの帯（.notice）
+/// 「使用中のみ」は正常な選択。拒否・制限時だけ権限の確認を案内する。
 struct LocationNotice: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
     var body: some View {
-        if !app.paused, let t = text {
-            HStack(spacing: 10) {
-                Text(t).font(.system(size: 13))
-                Spacer()
-                Button("設定を確認") { nav.push(.permission) }.font(.system(size: 13, weight: .semibold)).frame(minHeight: 36)
-            }
-            .padding(.horizontal, 17).padding(.vertical, 12)
-            .background(Theme.notice)
-            .foregroundColor(Theme.text)
-        }
-    }
-    private var text: String? {
-        switch app.locationStatus {
-        case .denied, .restricted: return "位置情報がオフです。"
-        case .authorizedWhenInUse: return "位置情報が「使用中のみ」です。"
-        default: return nil
+        if !app.paused, app.locationStatus == .denied || app.locationStatus == .restricted {
+            Button { nav.push(.permission) } label: {
+                HStack(spacing: 8) {
+                    Label("位置情報がオフです", systemImage: "location.slash")
+                    Spacer(minLength: 0)
+                    Text("設定を確認").fontWeight(.semibold)
+                    Icon(name: "right", size: 13)
+                }
+                .font(.footnote).padding(.horizontal, 16).frame(minHeight: 44)
+                .background(Theme.well).contentShape(Rectangle())
+            }.buttonStyle(PressStyle())
         }
     }
 }
@@ -97,6 +109,7 @@ struct PostCard: View {
     @EnvironmentObject var app: AppModel
     let record: DayRecord
     var viaConnection = false
+    var openRecord: (() -> Void)? = nil
     @State private var selection: String?
     @State private var burst = false
     @State private var menu = false
@@ -106,30 +119,39 @@ struct PostCard: View {
 
     private var post: Post { record.photos.first { $0.id == selection } ?? record.photos[0] }
     private var sub: String {
-        if post.friend { return "友達" }
-        if viaConnection || post.times == 0 { return "フォロー中" }
-        if post.times == 1 { return "初めてのすれ違い" }
-        return post.times > 3 ? "4回以上のすれ違い" : "\(post.times)回目のすれ違い"
+        if viaConnection || post.times == 0 { return post.friend ? "友達" : "フォロー中" }
+        let encounter = post.times == 1 ? "初めてのすれ違い" : (post.times > 3 ? "再会 · 4回以上" : "再会 · \(post.times)回目")
+        return post.friend ? "友達 · " + encounter : encounter
+    }
+
+    private var identity: some View {
+        HStack(spacing: 10) {
+            Avatar(uid: post.uid, name: post.name, iconv: post.iconv, size: 36)
+                .padding(4)
+                .overlay(Circle().strokeBorder(app.hasNewPhotos(record) ? Theme.acc : .clear, lineWidth: 2))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(post.name).font(.subheadline.bold()).lineLimit(1)
+                Text(sub).font(.caption).foregroundStyle(Theme.quiet)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(post.name + "、" + sub + (app.hasNewPhotos(record) ? "、写真の追加あり" : ""))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(Theme.postLine).frame(height: 1)
-            HStack(spacing: 10) {
-                Avatar(uid: post.uid, name: post.name, iconv: post.iconv, size: 36)
-                    .padding(4)
-                    .overlay(Circle()
-                        .strokeBorder(app.hasNewPhotos(record) ? Theme.acc : .clear, lineWidth: 2))
-                    .accessibilityLabel(app.hasNewPhotos(record) ? "写真の追加あり" : "プロフィール写真")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(post.name).font(.subheadline.bold()).lineLimit(1)
-                    Text(sub).font(.caption).foregroundStyle(Theme.quiet)
-                }
+            Rectangle().fill(Theme.postLine).frame(height: 0.5)
+            HStack(spacing: 4) {
+                if let openRecord {
+                    Button(action: openRecord) { identity }
+                        .buttonStyle(PressStyle()).accessibilityHint("今日の記録を開きます")
+                } else { identity }
                 Spacer(minLength: 0)
                 if !post.friend { FollowButton(uid:post.uid) }
                 IconButton(name: "dots", label: "この写真のメニュー") { menu = true }
             }
-            .frame(minHeight: 65)
+            .frame(minHeight: 60)
 
             RecordPager(ids: record.photos.map(\.id), selection: $selection) { id in
                 guard let item = record.photos.first(where: { $0.id == id }) else { return }
@@ -209,70 +231,6 @@ struct PostCard: View {
             .animation(.easeOut(duration: 0.3), value: c.pollPct)
     }
 
-}
-
-/// 今日すれ違った人の一覧：アイコン（追加写真がある人は緑の枠）・名前・すれ違った回数。時刻や場所は出さない
-struct EncountersView: View {
-    var tabRoot = true
-    @EnvironmentObject var app: AppModel
-    @EnvironmentObject var nav: Nav
-    var body: some View {
-        let list = app.home?.people ?? []
-        let albums = Dictionary(uniqueKeysWithValues: (app.home?.records ?? []).map { ($0.id, $0) })
-        PageScreen(title: "今日すれ違った人", tabRoot: tabRoot) {
-            Text("\(list.count)人").font(.h3)
-            if list.isEmpty {
-                Art(icon: "near")
-                Hint("今日すれ違った人がここに並びます。近くに友達がいたら、二人で試せます。")
-                Btn("近くの人と") { nav.push(.near) }
-            } else {
-                Block {
-                    ForEach(list) { p in
-                        let album = albums[p.uid]
-                        let available = album != nil
-                        let updated = album.map { app.hasNewPhotos($0) } ?? false
-                        HStack(spacing: 0) {
-                        Button { if available { nav.push(.personRecord(p.uid)) } } label: {
-                            HStack(spacing: 10) {
-                                Avatar(uid: p.uid, name: p.name, iconv: p.iconv, size: 38)
-                                    .frame(width: 46, height: 46)
-                                    .overlay(Circle()
-                                        .strokeBorder(updated ? Theme.acc : (available ? Theme.ringRead : .clear), lineWidth: 2))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(p.name).font(.subheadline.bold()).lineLimit(1)
-                                    Text(sub(p)).font(.footnote).foregroundColor(Theme.quiet)
-                                }
-                                Spacer(minLength: 0)
-                                if let album {
-                                    Text("\(album.photos.count)枚").font(.footnote)
-                                        .foregroundStyle(updated ? Theme.acc : Theme.quiet)
-                                    Icon(name: "right", size: 16).foregroundColor(Theme.quiet)
-                                }
-                            }
-                            .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 55).contentShape(Rectangle())
-                        }
-                        .buttonStyle(PressStyle())
-                        .foregroundColor(Theme.text)
-                        .allowsHitTesting(available)
-                        .accessibilityRemoveTraits(available ? [] : .isButton)
-                        .accessibilityLabel("\(p.name)、\(sub(p))\(available ? "、今日の記録あり" : "")")
-                        FollowButton(uid:p.uid).padding(.trailing,10)
-                        }
-                    }
-                }
-            }
-        }
-        .task { await app.loadNetwork() }
-        .refreshable { await app.refreshAll(); await app.loadNetwork() }
-    }
-
-    private func sub(_ p: Person) -> String {
-        var t: [String] = []
-        if p.friend { t.append("友達") }
-        if let artist = app.network.shared.first(where: { $0.uid == p.uid }) { t.append("共通の推し " + artist.name) }
-        t.append(p.times <= 1 ? "初めて" : (p.times <= 3 ? "\(p.times)回目" : "4回目+"))
-        return t.joined(separator: " · ")
-    }
 }
 
 /// フィードの写真を大きく（ピンチで拡大・下にスワイプか×で閉じる）

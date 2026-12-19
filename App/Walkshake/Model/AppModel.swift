@@ -55,7 +55,7 @@ final class AppModel: ObservableObject {
     @Published var paused: Bool { didSet { ud.set(paused, forKey: "paused"); paused ? stopEngines() : startEnginesIfReady() } }
     @Published var powerSave: Bool { didSet { ud.set(powerSave, forKey: "powerSave"); if started { loc.start(highAccuracy: !powerSave) } } }
     @Published var bleOn: Bool { didSet { ud.set(bleOn, forKey: "bleOn"); applyBLE() } }
-    @Published var noMoving: Bool { didSet { ud.set(noMoving, forKey: "noMoving"); noMoving ? motion.start() : motion.stop() } }
+    @Published var noMoving: Bool { didSet { ud.set(noMoving, forKey: "noMoving"); if noMoving && started { motion.start() } else { motion.stop() } } }
     @Published var alerts: AlertPreferences {
         didSet {
             ud.set(try? JSONEncoder().encode(alerts), forKey: "alertPreferences")
@@ -75,6 +75,8 @@ final class AppModel: ObservableObject {
 
     // サーバーのデータ
     @Published var home: HomeData?
+    /// タブ、一覧、シェアは、サーバーが表示を許可した同じ日付・同じ人数を使う。
+    var todayHome: HomeData? { home?.day == Day.today() ? home : nil }
     @Published var network = NetworkSnapshot()
     @Published var city: CitySnapshot?
     @Published var cityError = false
@@ -231,10 +233,14 @@ final class AppModel: ObservableObject {
         for item in ["home","me"] { try? FileManager.default.removeItem(at:Self.cacheURL(item)) }
         network = NetworkSnapshot(); city = nil; uid = u; key = k
         name = r["name"] as? String ?? ""
-        if let h = r["handle"] as? String { ud.set(h, forKey: "handle") }
+        ud.set(r["handle"] as? String, forKey: "handle")
+        revealedDay = ""; revealedCount = 0; showReveal = false
+        encounters = []
+        ud.removeObject(forKey: "inboxDelivery")
         token = ""
         registered = true
         home = nil; me = nil; readRecords = [:]
+        startEnginesIfReady()
         await refreshAll()
         return .loggedIn(name)
     }
@@ -285,7 +291,7 @@ final class AppModel: ObservableObject {
     // MARK: - 動かす・止める
 
     func startEnginesIfReady() {
-        guard onboarded, !paused else { return }
+        guard registered, onboarded, !paused else { return }
         if !started { Log.add("すれ違いを開始") }
         started = true
         applyBLE()
@@ -296,13 +302,13 @@ final class AppModel: ObservableObject {
 
     func stopEngines() {
         started = false
-        ble.stop(); loc.stop(); motion.stop()
+        ble.stop(); loc.stop(); motion.stop(); nearby.stop()
         Log.add("すれ違いを一時停止")
     }
 
     private func applyBLE() {
         // 「今はしない」を選んだ人に、説明なしで許可画面が出ないように
-        if bleOn && started && !inZone && CBManager.authorization != .notDetermined { ble.start() } else { ble.stop() }
+        if bleOn && started && !inZone && CBManager.authorization == .allowedAlways { ble.start() } else { ble.stop() }
     }
 
     private func checkZone(_ c: CLLocationCoordinate2D) {
@@ -315,13 +321,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private var recording: Bool { !paused && !inZone && !(noMoving && motion.moving) }
+    private var recording: Bool { started && !paused && !inZone && !(noMoving && motion.moving) }
 
     func becameActive() {
-        guard onboarded else { return }
+        guard registered, onboarded else { return }
         startEnginesIfReady()
-        loc.nudge()
-        Task { await refreshAll() }
+        if started { loc.nudge() }
+        Task { await refreshAll(reveal: true) }
     }
 
     nonisolated func wentBackground() {
@@ -359,9 +365,11 @@ final class AppModel: ObservableObject {
     // MARK: - 拾ったとき
 
     private func sawToken(_ tok: String, rssi: Int) {
-        guard recording else { return }
+        guard recording, bleOn else { return }
         Log.add("Bluetoothで誰かを拾った（強さ \(rssi)）")
+        let account = uid
         Task {
+            guard uid == account, recording, bleOn else { return }
             await API.post("v1/seen", ["token": tok, "t": Date().timeIntervalSince1970, "rssi": rssi])
             await refreshAll()
         }
@@ -374,10 +382,15 @@ final class AppModel: ObservableObject {
             return
         }
         Log.add("マス目を送信 \(cell.prefix(5))**")
+        let account = uid
         Task {
-            if network.heat && recording && abs(at.timeIntervalSinceNow) < 300 {
+            guard uid == account, recording else { return }
+            if network.heat && abs(at.timeIntervalSinceNow) < 300 {
                 let x = Int(floor(coord.longitude*80)), y = Int(floor(coord.latitude*100))
-                Task { _ = try? await Community.request("pulse", ["x":x,"y":y]) }
+                Task {
+                    guard uid == account, recording, network.heat else { return }
+                    _ = try? await Community.request("pulse", ["x":x,"y":y])
+                }
             }
             await API.post("v1/area", ["cell": cell, "t": at.timeIntervalSince1970])
             await refreshAll()
@@ -385,9 +398,11 @@ final class AppModel: ObservableObject {
     }
 
     /// 近くの人と：見つけたそばからすれ違う（遅延なし）
-    func metNearby(uid other: String, name: String, seconds: Double) {
-        Log.add("近くの人と：\(name) を \(String(format: "%.1f", seconds))秒で発見")
+    func metNearby(uid other: String, name _: String, seconds _: Double) {
+        let account = uid
+        guard registered, onboarded, !paused, other != account, !other.isEmpty else { return }
         Task {
+            guard uid == account, !paused else { return }
             await API.post("v1/met", ["other": other, "t": Date().timeIntervalSince1970])
             await refreshAll()
         }
@@ -448,7 +463,7 @@ final class AppModel: ObservableObject {
         async let n = API.get("v1/notices", as: [Notice].self)
         let (hh, mm, nn) = await (h, m, n)
         guard account == uid, !Task.isCancelled else { return }
-        offline = hh == nil
+        offline = hh?.day != Day.today()
         if let hh, hh.day == Day.today() {
             let before = Set(home?.people.map(\.uid) ?? [])
             if home?.day != hh.day || before != Set(hh.people.map(\.uid)) {
@@ -459,7 +474,9 @@ final class AppModel: ObservableObject {
             // 開いたときの演出：今日、前回より人が増えていたら
             let today = Day.today()
             if revealedDay != today { revealedDay = today; revealedCount = 0 }
-            if reveal && hh.people.count > revealedCount { showReveal = true }
+            if reveal && hh.people.count > revealedCount && !paused && alertDestination == nil {
+                showReveal = true
+            } else if hh.people.isEmpty { showReveal = false }
         }
         if let mm {
             me = mm
@@ -477,13 +494,13 @@ final class AppModel: ObservableObject {
         }
         lastSync = Date()
         // テスト用：何で拾えたか
-        if debug, let list = await API.encounters() {
+        if debug, let list = await API.encounters(), account == uid {
             encounters = list.map { Encounter(other: $0.other, name: $0.name, methods: $0.methods, first: Date(timeIntervalSince1970: $0.first), last: Date(timeIntervalSince1970: $0.last), times: $0.times) }
         }
     }
 
     func revealDone() {
-        revealedCount = home?.people.count ?? 0
+        revealedCount = todayHome?.people.count ?? 0
         showReveal = false
     }
 
@@ -588,7 +605,8 @@ final class AppModel: ObservableObject {
         do {
             let r = try await API.send("v1/friend", ["other": other, "action": action])
             await refreshAll()
-            return r["status"] as? String
+            await loadNetwork()
+            return r["status"] as? String ?? (r["ok"] as? Bool == true ? "ok" : nil)
         } catch let f as API.Failure {
             return f.message == "age" ? "age" : nil
         } catch { return nil }

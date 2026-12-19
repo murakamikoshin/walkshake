@@ -20,7 +20,8 @@ struct RootView: View {
                         .navigationDestination(for: Route.self) { r in destination(r) }
                 }
                 .tint(Theme.text)
-                if app.showReveal && !(app.home?.people.isEmpty ?? true) {
+                if app.showReveal && !(app.todayHome?.people.isEmpty ?? true) &&
+                    nav.path.isEmpty && nav.tab == .home && nav.camera == nil && nav.photo == nil {
                     RevealView().transition(.opacity).zIndex(10)
                 }
             }
@@ -59,7 +60,25 @@ struct RootView: View {
             }
         }
         .fullScreenCover(item: $nav.photo) { p in PhotoViewer(id: p.id) }
-        .onChange(of: app.pendingInvite) { _, v in if v != nil && app.registered { nav.push(.search) } }
+        .onChange(of: app.home?.feed.map(\.id)) { old, current in
+            if let id = nav.photo?.id, old?.contains(id) == true, current?.contains(id) != true {
+                nav.photo = nil
+            }
+        }
+        .onChange(of: app.uid) { _, _ in
+            nav.photo = nil
+            nav.camera = nil
+            nav.home()
+        }
+        .onChange(of: nav.path) { _, path in
+            if path.contains(.encountersList) { app.revealDone() }
+        }
+        .task(id: [app.pendingInvite ?? "", String(app.onboarded && app.registered),
+                   String(nav.photo == nil && nav.camera == nil)]) {
+            guard app.pendingInvite != nil, app.registered, app.onboarded,
+                  nav.photo == nil, nav.camera == nil, nav.path.last != .search else { return }
+            nav.push(.search)
+        }
         #if DEBUG
         .onAppear {
             // シミュレーターで画面を撮るときだけ（-debugScreen camera など）。配布版には入らない
@@ -67,7 +86,10 @@ struct RootView: View {
             case "camera", "story": nav.camera = CamMode()
             case "record": nav.push(.record(Day.today()))
             case "me": nav.tab = .me
-            case "encounters": nav.tab = .encounters
+            case "encounters": nav.push(.encountersList)
+            case "share": nav.push(.share)
+            case "map": nav.tab = .map
+            case "notices": nav.push(.notices)
             case "friends": nav.tab = .friends
             case "settings": nav.push(.settings)
             default: break
@@ -119,7 +141,6 @@ struct MainTabs: View {
                 switch nav.tab {
                 case .home: HomeView()
                 case .map: CityMapView()
-                case .encounters: EncountersView()
                 case .friends: FriendsView(tabRoot: true)
                 case .me: MeView()
                 }
@@ -131,7 +152,7 @@ struct MainTabs: View {
     }
 }
 
-/// 上の行：ロゴ／停止中／お知らせ（未読は赤い点）／設定（自分のときだけ）
+/// 常に同じ場所から今日の一覧へ。自分のタブではプロフィールの今日欄に置く。
 struct TopBar: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
@@ -139,14 +160,13 @@ struct TopBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Logo(width: 135).padding(.leading, 8)
-            Spacer(minLength: 0)
-            if app.paused {
-                Button { app.paused = false; toast("すれ違いを再開しました") } label: {
-                    Text("停止中").font(.system(size: 13)).foregroundColor(Theme.quiet).frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel("すれ違いを停止中。押すと再開")
-            }
+            Image("WalkshakeWordmark")
+                .renderingMode(.original).resizable().scaledToFit()
+                .frame(minWidth: 84, idealWidth: 132, maxWidth: 132)
+                .padding(.leading, 8)
+                .accessibilityLabel("Walkshake")
+            Spacer(minLength: 6)
+            if !me { TodayButton().layoutPriority(1) }
             Button { nav.push(.notices) } label: {
                 Icon(name: "bell").frame(width: 44, height: 44)
                     .overlay(alignment: .topTrailing) {
@@ -166,7 +186,7 @@ struct TopBar: View {
     }
 }
 
-/// タブの選択中は白。中央はタブを切り替えない撮影アクション。
+/// 選択中のタブは緑。中央はタブを切り替えない撮影アクション。
 struct TabBar: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var nav: Nav
@@ -179,12 +199,13 @@ struct TabBar: View {
                 VStack(spacing: 3) {
                     Icon(name: "camera", size: 22)
                         .foregroundColor(Theme.bg)
-                        .frame(width: 44, height: 32)
-                        .background(Theme.text, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .frame(width: 46, height: 32)
+                        .background(Theme.acc, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                     Text("撮る").font(.caption2.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
             }
+            .accessibilityLabel("撮る")
             .accessibilityHint(app.me?.currentPost() == nil ? "今日の記録を始める" : "今日の記録に写真を追加")
             tab(.friends, "つながり", icon: "group", badge: !(app.me?.requests.isEmpty ?? true))
             tab(.me, "自分", icon: "me")
@@ -215,7 +236,7 @@ struct TabBar: View {
                 Text(title).font(.caption2.weight(selected ? .bold : .medium))
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundColor(selected ? Theme.text : Theme.quiet)
+            .foregroundColor(selected ? Theme.acc : Theme.quiet)
             .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
         }
         .accessibilityLabel(badge ? "\(title)、申請あり" : title)
